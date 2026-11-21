@@ -68,7 +68,7 @@ export function usePreview({ sessionId, fileTypeExtensions, showToast }: UsePrev
     setTextDraft(content)
     setTextDirty(false)
     setTextConflict(null)
-    setPreviewDialog({ kind: 'ready', result })
+    setPreviewDialog({ kind: 'ready', path, result })
   }, [])
 
   const updateLogPreview = (dialog: LogPreviewDialog | null) => {
@@ -147,7 +147,7 @@ export function usePreview({ sessionId, fileTypeExtensions, showToast }: UsePrev
         applyTextSnapshot(sessionId, entry.path, result)
       } else {
         if ('token' in result) previewTokenRef.current = result.token
-        setPreviewDialog({ kind: 'ready', result })
+        setPreviewDialog({ kind: 'ready', path: entry.path, result })
       }
     } catch (error) {
       if (requestId === previewRequestRef.current) {

@@ -1,16 +1,20 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeftRight, History, Maximize2, Minimize2, Plus, X } from 'lucide-react'
 import { messageFromUnknown, renderMessage, tr } from '@shared/i18n/messages'
+import { assistantMessageLimit, formatAssistantMessage } from '@shared/assistant-message'
 import type { AssistantEvent, AssistantProvider, AssistantSnapshot } from '@shared/types/assistant'
 
 import { AssistantMarkdown } from './AssistantMarkdown'
 import { AssistantAnswer, AssistantExecution } from './AssistantExecution'
 import { AssistantHistory, chatTitle } from './AssistantHistory'
 
-const drafts = new Map<string, string>()
+import { AssistantReferences } from './AssistantReferences'
+import { useAssistantDraft, type AssistantDrafts } from './assistant-drafts'
+import { useAssistantFileDrop } from './useAssistantFileDrop'
 
 interface Props {
   sessionId: string
+  drafts: AssistantDrafts
   server: string
   directory: string
   controls: { side: 'left' | 'right'; expanded: boolean; narrow: boolean; swap: () => void; expand: () => void }
@@ -47,22 +51,23 @@ function reduceEvent(snapshot: AssistantSnapshot, event: AssistantEvent): Assist
  * @param props Connected session, current remote directory, layout controls, and callbacks.
  * @returns The assistant panel for the file tab.
  */
-export function AssistantPanel({ sessionId, server, directory, controls, onClose, onOpenExternalLink, fileIdentity }: Props) {
+export function AssistantPanel({ sessionId, drafts, server, directory, controls, onClose, onOpenExternalLink, fileIdentity }: Props) {
   const composer = useRef<HTMLTextAreaElement>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const historyId = useId()
   const panel = useRef<HTMLElement>(null)
   const [retry, setRetry] = useState(0)
   const [loadError, setLoadError] = useState('')
-  const lastLoaded = useRef('')
   const transcript = useRef<HTMLDivElement>(null)
   const transcriptContent = useRef<HTMLDivElement>(null)
   const [snapshot, setSnapshot] = useState<AssistantSnapshot>()
   const [providers, setProviders] = useState<AssistantProvider[]>()
   const [providerId, setProviderId] = useState('')
   const [model, setModel] = useState('')
-  const [conversationId, setConversationId] = useState('')
-  const [prompt, setPrompt] = useState('')
+  const { conversationId, message, submitting } = useAssistantDraft(drafts, sessionId)
+  const { dropActive, dropHandlers } = useAssistantFileDrop(sessionId, drafts)
+  const serialized = formatAssistantMessage(message)
+  const tooLong = serialized.length > assistantMessageLimit
   const [shareHistory, setShareHistory] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -93,26 +98,29 @@ export function AssistantPanel({ sessionId, server, directory, controls, onClose
   useEffect(() => {
     let active = true
     const queued: AssistantEvent[] = []
-    let loaded = false
+    let latest: AssistantSnapshot | undefined
     const unsubscribe = window.remoteFiles.onAssistantEvent((event) => {
-      if (!loaded) queued.push(event)
-      else setSnapshot((value) => value && reduceEvent(value, event))
+      if (!latest) {
+        queued.push(event)
+        return
+      }
+      const next = reduceEvent(latest, event)
+      if (next === latest) return
+      latest = next
+      if (event.kind === 'delete') {
+        drafts.removeConversation(sessionId, event.conversationId, next.conversations[0]?.id ?? '')
+      }
+      setSnapshot((value) => value && { ...next, mode: value.mode })
     })
     void window.remoteFiles.assistant({ action: 'snapshot', input: { sessionId, refresh: retry > 0 } }).then((value) => {
       if (!active) return
-      const latest = queued.reduce(reduceEvent, value)
-      loaded = true
+      latest = queued.reduce(reduceEvent, value)
       setSnapshot(latest)
-      const key = sessionId + ':' + latest.serverKey
-      if (key !== lastLoaded.current) {
-        const id = latest.running.find((task) => task.sessionId === sessionId)?.conversationId ?? latest.conversations[0]?.id ?? ''
-        setConversationId(id)
-        setPrompt(drafts.get(latest.serverKey + ':' + id) ?? '')
-        lastLoaded.current = key
-      }
+      const id = latest.running.find((task) => task.sessionId === sessionId)?.conversationId ?? latest.conversations[0]?.id ?? ''
+      drafts.initialize(sessionId, latest.serverKey, id, new Set(latest.conversations.map((chat) => chat.id)))
     }).catch((reason: unknown) => { if (active) setLoadError(renderMessage(messageFromUnknown(reason))) })
     return () => { active = false; unsubscribe() }
-  }, [sessionId, fileIdentity, retry])
+  }, [drafts, sessionId, fileIdentity, retry])
 
   useEffect(() => {
     let active = true
@@ -125,14 +133,7 @@ export function AssistantPanel({ sessionId, server, directory, controls, onClose
     return () => { active = false }
   }, [sessionId])
 
-  useEffect(() => {
-    if (!snapshot || !conversationId || conversation) return
-    const id = snapshot.conversations[0]?.id ?? ''
-    drafts.delete(snapshot.serverKey + ':' + conversationId)
-    setConversationId(id)
-    setPrompt(drafts.get(snapshot.serverKey + ':' + id) ?? '')
-    setShareHistory(false)
-  }, [snapshot, conversationId, conversation])
+  useEffect(() => { setShareHistory(false) }, [conversationId])
 
   /** Runs a dialog action and displays any localized IPC error. */
   async function run(action: () => Promise<void>): Promise<void> {
@@ -153,22 +154,24 @@ export function AssistantPanel({ sessionId, server, directory, controls, onClose
    */
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (!snapshot || !prompt.trim() || busy) return
-    if (running) {
-      if (canSupplement) void run(async () => {
-        await window.remoteFiles.assistant({ action: 'supplement', input: { sessionId, taskId: running.taskId, text: prompt.trim() } })
-        changePrompt('')
-      })
-      return
-    }
-    if (!provider || !model || (sharing && !shareHistory)) return
+    if (!snapshot || conversationId === undefined || !serialized || tooLong || busy) return
+    if (running ? !canSupplement : !provider || !model || (sharing && !shareHistory)) return
+    const submission = drafts.begin(sessionId, conversationId)
+    if (!submission) return
     void run(async () => {
-      const started = await window.remoteFiles.assistant({ action: 'start', input: { sessionId, directory,
-        conversationId: conversationId || undefined, providerId, model, prompt: prompt.trim(), shareHistory } })
-      const latest = await window.remoteFiles.assistant({ action: 'snapshot', input: { sessionId } })
-      setSnapshot((current) => !current || latest.sequence >= current.sequence ? latest : current)
-      setConversationId(started.conversationId)
-      changePrompt('')
+      let acceptedId: string | undefined
+      try {
+        if (running) {
+          await window.remoteFiles.assistant({ action: 'supplement', input: { sessionId, taskId: running.taskId, message: submission.message } })
+          acceptedId = conversationId
+        } else {
+          const started = await window.remoteFiles.assistant({ action: 'start', input: { sessionId, directory,
+            conversationId: conversationId || undefined, providerId, model, message: submission.message, shareHistory } })
+          acceptedId = started.conversationId
+        }
+      } finally {
+        drafts.finish(sessionId, submission, acceptedId)
+      }
       setShareHistory(false)
     })
   }
@@ -183,26 +186,35 @@ export function AssistantPanel({ sessionId, server, directory, controls, onClose
     setRetry((value) => value + 1)
   }
 
-  /** Updates the draft for the active server and conversation in renderer memory. */
+  /**
+   * Updates the current draft's text while retaining its references.
+   * @param text Replacement body.
+   */
   function changePrompt(text: string): void {
-    setPrompt(text)
-    if (!snapshot) return
-    const key = snapshot.serverKey + ':' + conversationId
-    if (text) drafts.set(key, text)
-    else drafts.delete(key)
+    drafts.edit(sessionId, (current) => ({ ...current, text }))
+  }
+
+  /**
+   * Removes the reference chosen in the composer.
+   * @param index Index in the displayed draft's reference list.
+   */
+  function removeReference(index: number): void {
+    const target = message.references[index]
+    drafts.edit(sessionId, (current) => ({ ...current, references: current.references.filter((reference) => reference !== target) }))
   }
 
   /** Selects the given conversation and restores its draft; closes the drawer on narrow panels. */
   function selectChat(id: string): void {
-    setConversationId(id)
-    setPrompt(drafts.get(snapshot?.serverKey + ':' + id) ?? '')
+    if (!snapshot) return
+    drafts.select(sessionId, id)
     setShareHistory(false)
     if (controls.narrow || (panel.current && panel.current.clientWidth > 0 && panel.current.clientWidth < 640)) {
       setHistoryOpen(false)
     }
   }
 
-  return <section ref={panel} className="assistant-panel" aria-label={tr('assistant.title')}>
+  return <section ref={panel} className="assistant-panel" aria-label={tr('assistant.title')} {...dropHandlers}>
+    {dropActive && <div className="assistant-drop-target" role="status">{tr('assistant.dropReferences')}</div>}
     <header className="assistant-header">
       <div className="assistant-heading">
         <strong>{conversation ? chatTitle(conversation) : tr('assistant.title')}</strong>
@@ -232,7 +244,7 @@ export function AssistantPanel({ sessionId, server, directory, controls, onClose
     </div>}
     {snapshot?.cleanupWarning && <div className="assistant-history-issue confirmation-error" role="alert">{snapshot.cleanupWarning}</div>}
     <div className="assistant-panel-body">
-      {historyOpen && <AssistantHistory id={historyId} sessionId={sessionId} snapshot={snapshot} selectedId={conversationId}
+      {historyOpen && <AssistantHistory id={historyId} sessionId={sessionId} snapshot={snapshot} selectedId={conversationId ?? ''}
         loading={!snapshot && !loadError} onSelect={selectChat} onClose={() => setHistoryOpen(false)} />}
       <div className="assistant-chat">
         <div className="assistant-transcript" ref={transcript} aria-label={tr('assistant.chat')} tabIndex={0}>
@@ -248,15 +260,20 @@ export function AssistantPanel({ sessionId, server, directory, controls, onClose
               </div>
             </div>}
             {conversation?.turns.map((turn) => <article key={turn.id} className="assistant-turn">
-              <p className="assistant-user-message">{turn.prompt}</p>
+              <div className="assistant-user-message">
+                {turn.message.text.trim() && <div>{turn.message.text.trim()}</div>}
+                <AssistantReferences references={turn.message.references} />
+              </div>
               <small className="assistant-turn-status">{turn.model} · {tr(`assistant.${turn.status}`)} · {tr(turn.mode === 'automatic' ? 'assistant.modeAutomatic' : 'assistant.modeManual')}</small>
               {turn.activity.map((activity, index) => {
                 if (activity.kind === 'text') return <AssistantMarkdown key={index} text={activity.text} onOpenExternalLink={onOpenExternalLink} />
                 if (activity.kind === 'supplement') {
                   const item = turn.supplements.find(({ id }) => id === activity.id)
-                  return item && <p key={item.id} className="assistant-user-message">{item.text}<br />
+                  return item && <div key={item.id} className="assistant-user-message">
+                    {item.message.text && <div>{item.message.text}</div>}
+                    <AssistantReferences references={item.message.references} />
                     <small>{tr(`assistant.${item.status}`)}</small>
-                  </p>
+                  </div>
                 }
                 const item = turn.tools.find(({ id }) => id === activity.id)
                 return item && <AssistantExecution key={item.id} sessionId={sessionId} turn={turn} record={item}
@@ -275,7 +292,9 @@ export function AssistantPanel({ sessionId, server, directory, controls, onClose
           <div className="assistant-context" title={tr('assistant.privacy')}>
             <code title={directory}>{directory}</code>
           </div>
-          <textarea ref={composer} aria-label={tr('assistant.prompt')} placeholder={tr('assistant.prompt')} value={prompt} maxLength={16000}
+          <AssistantReferences references={message.references} onRemove={removeReference} />
+          {tooLong && <div role="alert" className="confirmation-error">{tr('assistant.messageTooLong')}</div>}
+          <textarea ref={composer} aria-label={tr('assistant.prompt')} placeholder={tr('assistant.prompt')} value={message.text} maxLength={assistantMessageLimit} disabled={!snapshot || conversationId === undefined}
             onChange={(event) => changePrompt(event.target.value)} onKeyDown={(event) => {
               if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
               event.preventDefault()
@@ -309,7 +328,7 @@ export function AssistantPanel({ sessionId, server, directory, controls, onClose
             {running?.sessionId === sessionId && <button type="button" className="text-button"
               onClick={() => void window.remoteFiles.assistant({ action: 'stop', input: { sessionId, taskId: running.taskId } })
                 .catch((reason: unknown) => setError(renderMessage(messageFromUnknown(reason))))}>{tr('assistant.stop')}</button>}
-            <button type="submit" className="primary-button" disabled={!snapshot || !prompt.trim() || busy
+            <button type="submit" className="primary-button" disabled={!snapshot || !serialized || tooLong || busy || submitting
               || (running ? !canSupplement : !provider || (sharing && !shareHistory))}>{tr(canSupplement ? 'assistant.supplement' : 'assistant.send')}</button>
           </div>
         </form>

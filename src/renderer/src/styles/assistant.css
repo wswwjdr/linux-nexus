@@ -16,7 +16,7 @@
   touch-action: none;
 }
 .assistant-divider:hover, .assistant-divider:focus-visible { background: var(--line-strong); }
-.assistant-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: var(--text-primary); }
+.assistant-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: var(--text-primary); }
 .assistant-header {
   display: flex;
   justify-content: space-between;
@@ -199,6 +199,36 @@
 .assistant-prompt-settings textarea { width: 100%; resize: vertical; font: inherit; }
 .assistant-question label { display: grid; gap: 6px; margin-bottom: 6px; }
 .assistant-composer { display: grid; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.assistant-drop-target {
+  position: absolute;
+  z-index: 6;
+  inset: 5px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  pointer-events: none;
+}
+.assistant-references { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 0; list-style: none; }
+.assistant-composer > .assistant-references { max-height: 160px; overflow-y: auto; }
+.assistant-reference {
+  display: inline-flex;
+  align-items: start;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  font-size: 12px;
+  white-space: normal;
+}
+.assistant-reference-content { min-width: 0; padding: 4px 7px; overflow-wrap: anywhere; }
+.assistant-reference-content svg { vertical-align: text-bottom; }
+.assistant-reference-content summary { cursor: pointer; }
+.assistant-reference-content pre { max-height: 130px; overflow: auto; white-space: pre-wrap; margin: 4px 0 0; }
+.assistant-reference > .icon-button { width: 26px; height: 25px; flex: 0 0 auto; }
+.assistant-user-message > .assistant-references:not(:first-child) { margin-top: 6px; }
 .assistant-composer textarea { resize: none; field-sizing: content; min-height: 44px; max-height: 140px; overflow-y: auto; }
 .assistant-question { margin: 0; padding: 8px; background: var(--surface-soft); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
 .assistant-context { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }

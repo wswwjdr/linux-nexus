@@ -106,7 +106,7 @@ export type BrowserContextMenu = Exclude<FileContextMenuContext, { kind: 'search
 
 export type PreviewDialog =
   | { kind: 'loading'; name: string }
-  | { kind: 'ready'; result: PreviewResult }
+  | { kind: 'ready'; path: string; result: PreviewResult }
 
 export type LogPreviewDialog =
   | { kind: 'loading'; name: string }

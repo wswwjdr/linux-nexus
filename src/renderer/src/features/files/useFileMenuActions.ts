@@ -1,5 +1,7 @@
 import { type MessageValue, msg } from '@shared/i18n/messages'
 import type { Dispatch, SetStateAction } from 'react'
+import type { AssistantFileReference } from '@shared/assistant-message'
+import { fileReferences } from './remote-file-drag'
 import type { RemoteEntry } from '@shared/types'
 import type { BrowserContextMenu, SessionTab } from '../../app-types'
 import type { SessionFileWorkspaceActions } from './FileSessionWorkspace'
@@ -31,6 +33,7 @@ interface UseFileMenuActionsOptions {
   transfers: Pick<TransferOperations, 'download' | 'uploadFiles'>
   remoteOperations: Pick<RemoteOperations,
     'copyRemoteSelection' | 'cutRemoteSelection' | 'pasteRemoteEntries' | 'requestRemoteEntriesDeletion' | 'requestRemoteEntryRename' | 'setCreateDirectoryDialog' | 'extractRemoteArchive'>
+  addAssistantReferences: (sessionId: string, references: AssistantFileReference[]) => boolean
   locateSearchResult: SessionOperations['locateSearchResult']
   openEntryProperties: (sessionId: string, path: string) => void
   patchSession: (sessionId: string, patch: Partial<SessionTab>) => void
@@ -52,6 +55,7 @@ export function useFileMenuActions({
   scriptExecution,
   transfers,
   remoteOperations,
+  addAssistantReferences,
   locateSearchResult,
   openEntryProperties,
   patchSession,
@@ -93,7 +97,12 @@ export function useFileMenuActions({
     }
   }
 
-  /** Applies the chosen menu action to the supplied context and file session. */
+  /**
+   * Applies the chosen menu action to the supplied context and file session.
+   * @param action The selected command.
+   * @param context The entries or directory targeted by the menu.
+   * @param sessionId The source file connection.
+   */
   const dispatchFileMenuAction = (action: FileMenuAction, context: FileContextMenuContext, sessionId: string) => {
     setBrowserContextMenu(null)
     if (context.kind === 'search-result'
@@ -105,6 +114,11 @@ export function useFileMenuActions({
       : context.kind === 'multiple-entries' ? context.entries
         : null
     switch (action.type) {
+      case 'add-to-assistant': {
+        const references = fileReferences(entries ?? (entry ? [entry] : []))
+        if (addAssistantReferences(sessionId, references) && context.kind === 'search-result') showToast('info', msg('assistant.selectionAdded'))
+        break
+      }
       case 'properties':
         if (entry) openEntryProperties(sessionId, entry.path)
         break

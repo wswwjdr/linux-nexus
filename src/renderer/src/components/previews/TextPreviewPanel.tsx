@@ -1,7 +1,8 @@
 import { useLanguage } from '@/i18n'
+import type { AssistantSelectionReference } from '@shared/assistant-message'
 import { tr } from '@shared/i18n/messages'
-import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react'
-import { LoaderCircle, Save, Search } from 'lucide-react'
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react'
+import { LoaderCircle, Plus, Save, Search } from 'lucide-react'
 import PreviewSearchBar from './PreviewSearchBar'
 import { usePreviewSearch, type PreviewSearchHandle } from './usePreviewSearch'
 
@@ -9,6 +10,8 @@ interface TextPreviewPanelProps {
   ref?: Ref<PreviewSearchHandle>
   encodingControls?: ReactNode
   reloading?: boolean
+  path: string
+  onAddSelection?: (reference: AssistantSelectionReference) => boolean
   draft: string
   dirty: boolean
   saving: boolean
@@ -30,6 +33,8 @@ export default function TextPreviewPanel({
   ref,
   encodingControls,
   reloading = false,
+  path,
+  onAddSelection,
   draft,
   dirty,
   saving,
@@ -40,6 +45,10 @@ export default function TextPreviewPanel({
 }: TextPreviewPanelProps) {
   useLanguage()
   const editorRef = useRef<HTMLTextAreaElement>(null)
+  const selectionMenuRef = useRef<HTMLDivElement>(null)
+  const selectionButtonRef = useRef<HTMLButtonElement>(null)
+  const capturedSelection = useRef<AssistantSelectionReference | null>(null)
+  const [selectionAdded, setSelectionAdded] = useState(false)
   const highlightRef = useRef<HTMLPreElement>(null)
   const matchRef = useRef<HTMLElement>(null)
   const [viewport, setViewport] = useState({ top: 0, height: 0 })
@@ -58,11 +67,12 @@ export default function TextPreviewPanel({
   const search = usePreviewSearch(content)
   const { searchOpen, searchRef, matchStart, matchEnd, revealRequest, navigate } = search
 
-  /** Updates the one-based line and column at the active end of the editor selection. */
-  const syncCursor = useCallback(() => {
-    const editor = editorRef.current!
-    const offset = editor.selectionDirection === 'backward' ? editor.selectionStart : editor.selectionEnd
-    // Find the last line start at or before the caret without scanning preceding lines.
+  /**
+   * Locates the last line start at or before a text offset.
+   * @param offset Offset in the normalized editor value.
+   * @returns Zero-based line index.
+   */
+  const lineIndexAt = useCallback((offset: number) => {
     let start = 0
     let end = lineStarts.length
     while (end - start > 1) {
@@ -70,10 +80,18 @@ export default function TextPreviewPanel({
       if (lineStarts[middle] <= offset) start = middle
       else end = middle
     }
-    const line = start + 1
-    const column = offset - lineStarts[start] + 1
-    setCursor((previous) => previous.line === line && previous.column === column ? previous : { line, column })
+    return start
   }, [lineStarts])
+
+  /** Updates the one-based line and column at the active end of the editor selection. */
+  const syncCursor = useCallback(() => {
+    const editor = editorRef.current!
+    const offset = editor.selectionDirection === 'backward' ? editor.selectionStart : editor.selectionEnd
+    const index = lineIndexAt(offset)
+    const line = index + 1
+    const column = offset - lineStarts[index] + 1
+    setCursor((previous) => previous.line === line && previous.column === column ? previous : { line, column })
+  }, [lineIndexAt, lineStarts])
 
   /** Aligns the search highlight and updates the visible line-number range from the editor viewport. */
   const syncScroll = useCallback(() => {
@@ -128,8 +146,51 @@ export default function TextPreviewPanel({
 
   useImperativeHandle(ref, () => ({ openSearch, closeSearch }))
 
+  /**
+   * Captures the selection before moving focus to the context action.
+   * @param event Textarea context menu event.
+   */
+  function openSelectionMenu(event: MouseEvent<HTMLTextAreaElement>): void {
+    const menu = selectionMenuRef.current
+    const { value, selectionStart, selectionEnd } = event.currentTarget
+    if (!menu || selectionStart === selectionEnd) return
+    event.preventDefault()
+    event.stopPropagation()
+    capturedSelection.current = {
+      kind: 'selection', path, text: value.slice(selectionStart, selectionEnd),
+      startLine: lineIndexAt(selectionStart) + 1, endLine: lineIndexAt(selectionEnd - 1) + 1,
+    }
+    setSelectionAdded(false)
+    if (!menu.matches(':popover-open')) menu.showPopover()
+    const { width, height } = menu.getBoundingClientRect()
+    menu.style.left = Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)) + 'px'
+    menu.style.top = Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8)) + 'px'
+    selectionButtonRef.current?.focus({ preventScroll: true })
+  }
+
+  /** Closes the context action and returns focus to the editor selection. */
+  function closeSelectionMenu(): void {
+    selectionMenuRef.current?.hidePopover()
+    capturedSelection.current = null
+    editorRef.current?.focus({ preventScroll: true })
+  }
+
+  /** Adds the captured excerpt while leaving the preview and its draft open. */
+  function addSelection(): void {
+    const reference = capturedSelection.current
+    if (reference && onAddSelection?.(reference)) setSelectionAdded(true)
+    closeSelectionMenu()
+  }
+
+  /** Handles preview shortcuts before the dialog-level Escape handler. @param event Preview keyboard event. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape' && selectionMenuRef.current?.matches(':popover-open')) {
+      event.preventDefault()
+      event.stopPropagation()
+      closeSelectionMenu()
+      return
+    }
     const command = event.ctrlKey || event.metaKey
     if (command && event.key.toLowerCase() === 'f') {
       event.preventDefault()
@@ -156,6 +217,7 @@ export default function TextPreviewPanel({
         <span className={dirty ? 'text-preview-status modified' : 'text-preview-status'} aria-live="polite">
           {reloading ? tr('previews.readingFile') : saving ? tr('previews.saving') : dirty ? tr('previews.unsavedChanges') : tr('connections.saved')}
         </span>
+        {selectionAdded && <span role="status" className="text-preview-selection-status">{tr('assistant.selectionAdded')}</span>}
         <button type="button" className="text-preview-find text-preview-tool" title={tr('previews.findTextCtrlF')} aria-label={tr('previews.findTextCtrlF')} disabled={disabled} onClick={openSearch}><Search size={15} />{tr('search.search')}</button>
         <button type="button" className="primary-button text-preview-save" disabled={!dirty || disabled} onClick={onRequestSave}>
           {saving ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}
@@ -191,9 +253,15 @@ export default function TextPreviewPanel({
             value={draft}
             onChange={(event) => onUpdateDraft(event.target.value)}
             onScroll={syncScroll}
+            onContextMenu={onAddSelection ? openSelectionMenu : undefined}
           />
         </div>
       </div>
+      {onAddSelection && <div ref={selectionMenuRef} className="browser-context-menu text-preview-selection-menu" popover="auto">
+        <button ref={selectionButtonRef} type="button" className="entry-context-action" onClick={addSelection}>
+          <Plus size={16} aria-hidden="true" />{tr('assistant.addSelection')}
+        </button>
+      </div>}
       {lossy && <div className="text-preview-encoding-warning" role="status">{tr('previews.textDecodedWithReplacement')}</div>}
       <div className="text-preview-footer text-preview-info">
         <span className="text-preview-position">{tr('previews.textCursorPosition', cursor)}</span>

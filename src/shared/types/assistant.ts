@@ -1,3 +1,4 @@
+import type { AssistantMessage } from '../assistant-message'
 import type { FileIdentity } from './sessions'
 import type { ModelMessage } from 'ai'
 
@@ -51,7 +52,7 @@ export interface AssistantToolRecord {
 
 export interface AssistantTurn {
   id: string
-  prompt: string
+  message: AssistantMessage
   directory: string
   providerId: string
   model: string
@@ -59,7 +60,7 @@ export interface AssistantTurn {
   text: string
   activity: AssistantActivity[]
   tools: AssistantToolRecord[]
-  supplements: Array<{ id: string; text: string; status: 'queued' | 'delivered' | 'undelivered' }>
+  supplements: Array<{ id: string; message: AssistantMessage; status: 'queued' | 'delivered' | 'undelivered' }>
   transcript: ModelMessage[]
   status: 'running' | 'done' | 'stopped' | 'failed' | 'interrupted' | 'limit'
   error?: string
@@ -105,12 +106,12 @@ export interface AssistantRequests {
   promptSettings: { input: { profileId?: string }; output: AssistantPromptSettings }
   savePrompt: { input: { profileId?: string; prompt: string | null }; output: AssistantPromptSettings }
   snapshot: { input: { sessionId: string; refresh?: boolean }; output: AssistantSnapshot }
-  start: { input: { sessionId: string; conversationId?: string; providerId: string; model: string; prompt: string; directory: string; shareHistory: boolean }; output: { conversationId: string; taskId: string } }
+  start: { input: { sessionId: string; conversationId?: string; providerId: string; model: string; message: AssistantMessage; directory: string; shareHistory: boolean }; output: { conversationId: string; taskId: string } }
   stop: { input: { sessionId: string; taskId: string }; output: void }
   answer: { input: { sessionId: string; taskId: string; questionId: string; text: string }; output: void }
   approve: { input: { sessionId: string; taskId: string; approvalId: string; approved: boolean }; output: void }
   output: { input: { sessionId: string; taskId: string; executionId: string; page: number }; output: AssistantOutput[] }
-  supplement: { input: { sessionId: string; taskId: string; text: string }; output: void }
+  supplement: { input: { sessionId: string; taskId: string; message: AssistantMessage }; output: void }
   renameConversation: { input: { sessionId: string; conversationId: string; title: string }; output: void }
   deleteConversation: { input: { sessionId: string; conversationId: string }; output: void }
 }

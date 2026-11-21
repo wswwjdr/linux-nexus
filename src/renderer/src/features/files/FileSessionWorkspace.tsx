@@ -6,6 +6,7 @@ import type { PreviewType } from '@shared/file-type-registry'
 import { previewTypesForFile } from '@shared/preview-file-type'
 import ConfirmationDialog from '@/components/ConfirmationDialog'
 import LogPreviewDialog from '@/components/previews/LogPreviewDialog'
+import type { AssistantSelectionReference } from '@shared/assistant-message'
 import PreviewDialog from '@/components/previews/PreviewDialog'
 import type { PreviewSearchHandle } from '@/components/previews/usePreviewSearch'
 import SearchDialog, { type SearchDialogHandle } from '@/features/search/SearchDialog'
@@ -42,6 +43,7 @@ interface FileSessionWorkspaceProps {
   onSubmitScriptCommand: (sessionId: string, event: FormEvent<HTMLFormElement>) => void
   onCloseScriptExecution: (sessionId: string) => void
   onStopScriptExecution: (sessionId: string) => void
+  onAddAssistantSelection: (sessionId: string, references: AssistantSelectionReference[]) => boolean
   onMenuAction: (action: FileMenuAction, context: FileContextMenuContext, sessionId: string) => void
   onOpenExternalLink: (url: string) => void
 }
@@ -70,6 +72,7 @@ export default function FileSessionWorkspace({
   onCloseScriptExecution,
   onStopScriptExecution,
   onMenuAction,
+  onAddAssistantSelection,
   onOpenExternalLink,
 }: FileSessionWorkspaceProps) {
   useLanguage()
@@ -204,6 +207,7 @@ export default function FileSessionWorkspace({
         textSearchRef={textSearchRef}
         onClosePreview={preview.closePreview}
         onOpenExternalLink={onOpenExternalLink}
+        onAddTextSelection={(reference) => onAddAssistantSelection(session.id, [reference])}
         onUpdateTextDraft={preview.updateTextDraft}
         onRequestTextSave={preview.requestTextSave}
       />

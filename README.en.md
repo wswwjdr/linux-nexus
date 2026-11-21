@@ -15,7 +15,7 @@ Linux Nexus brings remote file management and an SSH terminal into one desktop a
 | Feature | What you can do |
 | --- | --- |
 | Remote file manager | Browse list and icon views, search filenames and contents, copy, move, rename, delete, and extract archives |
-| Agent Assistant | Run SSH operations with command approval, live logs, and editable prompts |
+| Agent Assistant | Run SSH operations with command approval, live logs, editable prompts, and chat references |
 | SSH terminal and multiple servers | Connect to multiple servers and switch between file manager and terminal tabs |
 | Uploads and downloads | Transfer files and folders, track progress, cancel tasks, and configure concurrency |
 | Previews and editing | Edit text files, preview Markdown, images, PDF, audio, video, and logs, or right-click a remote file to [open it with a Windows app](docs/文件预览.md#使用本机软件打开) |

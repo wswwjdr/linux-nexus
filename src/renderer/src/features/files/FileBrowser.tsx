@@ -196,6 +196,7 @@ export default function FileBrowser({
     handleEntryDragLeave,
     handleEntryDrop,
   } = useFileDragAndDrop({
+    sessionId,
     sortedEntries,
     selectedPathsRef,
     operationActive,

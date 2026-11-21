@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Ellipsis, History, MessageSquare, Pencil, Plus, Search, Square, Trash2, X } from 'lucide-react'
 import { formatLocale, messageFromUnknown, renderMessage, tr } from '@shared/i18n/messages'
 import type { AssistantConversation, AssistantSnapshot } from '@shared/types/assistant'
+import { referenceName } from './AssistantReferences'
 import { AssistantDecision } from '../../components/dialogs/AssistantDecision'
 
 /**
@@ -9,7 +10,9 @@ import { AssistantDecision } from '../../components/dialogs/AssistantDecision'
  * @returns The saved title, or a fallback based on the first message.
  */
 export function chatTitle(chat: AssistantConversation): string {
-  return chat.title ?? chat.turns[0]?.prompt.slice(0, 100) ?? tr('assistant.newChat')
+  const message = chat.turns[0]?.message
+  const reference = message?.references[0]
+  return chat.title ?? (message?.text.trim().slice(0, 100) || (reference && referenceName(reference.path)) || tr('assistant.newChat'))
 }
 
 /**

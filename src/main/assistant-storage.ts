@@ -1,3 +1,4 @@
+import { assistantMessageSchema } from '../shared/assistant-message'
 import { assistantId, modelId, limitsSchema, assistantPromptSchema } from '../shared/assistant-settings'
 import { safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
@@ -29,11 +30,11 @@ export const assistantModeSchema = z.enum(['manual', 'automatic'])
 const approvalBase = { id: assistantId, executionId: assistantId }
 const conversationSchema = z.strictObject({
   id: assistantId, title: z.string().optional(), updatedAt: z.int().nonnegative().max(8_640_000_000_000_000), turns: z.array(z.strictObject({
-    id: assistantId, prompt: z.string(), directory: z.string(), providerId: assistantId, model: modelId, text: z.string(), mode: assistantModeSchema,
+    id: assistantId, message: assistantMessageSchema, directory: z.string(), providerId: assistantId, model: modelId, text: z.string(), mode: assistantModeSchema,
     activity: z.array(z.union([z.strictObject({ kind: z.literal('text'), text: z.string() }),
       z.strictObject({ kind: z.enum(['tool', 'supplement']), id: z.string() })])),
     tools: z.array(toolSchema), transcript: z.array(modelMessageSchema),
-    supplements: z.array(z.strictObject({ id: assistantId, text: z.string(), status: z.enum(['queued', 'delivered', 'undelivered']) })),
+    supplements: z.array(z.strictObject({ id: assistantId, message: assistantMessageSchema, status: z.enum(['queued', 'delivered', 'undelivered']) })),
     status: z.enum(['running', 'done', 'stopped', 'failed', 'interrupted', 'limit']), error: z.string().optional(),
     approvals: z.array(z.discriminatedUnion('kind', [
       z.strictObject({ ...approvalBase, kind: z.literal('command') }),
@@ -43,6 +44,7 @@ const conversationSchema = z.strictObject({
     questions: z.array(z.strictObject({ id: assistantId, text: z.string(), executionId: assistantId.optional() })),
   })),
 })
+const assistantHistoryDirectory = 'assistant-history-v2'
 const encryptedSchema = z.strictObject({ ciphertext: z.string().min(1) })
 const modeSchema = z.strictObject({ mode: assistantModeSchema })
 const promptSchema = z.strictObject({ prompt: assistantPromptSchema })
@@ -59,7 +61,7 @@ let directory: string | undefined
 /** Selects the existing application data directory for settings and history. */
 export function configureAssistantStorage(dataDirectory: string): void {
   directory = dataDirectory
-  const trash = storagePath(join('assistant-history', 'trash'))
+  const trash = storagePath(join(assistantHistoryDirectory, 'trash'))
   try {
     for (const item of historyEntries(trash)) {
       if (item.isDirectory() && /^[a-f0-9-]{73}$/i.test(item.name)) cleanDeletedConversation(join(trash, item.name))
@@ -217,7 +219,7 @@ function historyPath(serverKey: string, conversationId?: string): string {
   if (!/^[a-zA-Z0-9-]+$/.test(serverKey) || (conversationId && !assistantId.safeParse(conversationId).success)) {
     throw new LocalizedError(msg('assistant.invalid'))
   }
-  return storagePath(join('assistant-history', 'servers', serverKey, conversationId ?? ''))
+  return storagePath(join(assistantHistoryDirectory, 'servers', serverKey, conversationId ?? ''))
 }
 
 /** Loads each saved conversation for serverKey and reports unreadable records independently. */
@@ -288,7 +290,7 @@ function cleanDeletedConversation(path: string): string | undefined {
 /** Moves the conversation under trash and returns a cleanup warning if its files could not be removed. */
 export function removeAssistantConversation(serverKey: string, conversationId: string): string | undefined {
   const path = historyPath(serverKey, conversationId)
-  const trash = storagePath(join('assistant-history', 'trash'))
+  const trash = storagePath(join(assistantHistoryDirectory, 'trash'))
   const destination = join(trash, conversationId + '-' + randomUUID())
   try {
     mkdirSync(trash, { recursive: true })

@@ -23,6 +23,7 @@ export type FileMenuIcon =
   | 'info'
   | 'pencil'
   | 'play'
+  | 'plus'
   | 'scissors'
   | 'terminal'
   | 'trash'
@@ -35,6 +36,7 @@ export type FileMenuAction =
   | { type: 'run-script' }
   | { type: 'adjust-script-command' }
   | { type: 'download' }
+  | { type: 'add-to-assistant' }
   | { type: 'open-local' }
   | { type: 'copy' }
   | { type: 'cut' }
@@ -269,6 +271,7 @@ const singleEntryStrategy: FileContextMenuStrategy = {
     const isDirectory = entry.type === 'directory'
     return [
       ...(!isDirectory ? [openLocalAction()] : []),
+      addToAssistantAction(),
       action('download', isDirectory ? tr('files.downloadFolder') : tr('files.downloadFile'), 'arrow-down', { type: 'download' }),
       action('copy', tr('common.copy'), 'copy', { type: 'copy' }, { shortcut: fileShortcuts.copy }),
       action('cut', tr('files.cut'), 'scissors', { type: 'cut' }, { shortcut: fileShortcuts.cut }),
@@ -302,6 +305,7 @@ const multipleEntriesStrategy: FileContextMenuStrategy = {
         action('cut', tr('files.cutItems', { "count": count }), 'scissors', { type: 'cut' }, { shortcut: fileShortcuts.cut }),
       )
     }
+    if (allEntriesSupported) nodes.push(addToAssistantAction())
     nodes.push(pasteStrategyMenu(!context.canPaste, true))
     if (allEntriesSupported) {
       nodes.push(action('delete', tr('files.deleteItems', { "count": count }), 'trash', { type: 'delete' }, { shortcut: fileShortcuts.delete }))
@@ -368,9 +372,15 @@ const searchResultStrategy: FileContextMenuStrategy = {
     if (context.kind !== 'search-result') return []
     return [
       ...(context.result.type === 'file' ? [openLocalAction()] : []),
+      addToAssistantAction(),
       action('open-location', tr('files.openContainingDirectory'), 'folder-open', { type: 'open-location' }),
     ]
   },
+}
+
+/** @returns The menu action for adding remote entries to the AI chat draft. */
+function addToAssistantAction(): FileMenuActionNode {
+  return action('add-to-assistant', tr('assistant.addReference'), 'plus', { type: 'add-to-assistant' })
 }
 
 /** Builds the common menu entry that opens a remote file in a local app. */

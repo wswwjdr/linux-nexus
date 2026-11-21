@@ -7,6 +7,8 @@ import GlobalToast from './GlobalToast'
 import type { SessionFileWorkspaceActions } from './features/files/FileSessionWorkspace'
 import { useScriptExecution } from './features/files/useScriptExecution'
 import type { AssistantTurn } from '@shared/types/assistant'
+import type { AssistantReference } from '@shared/assistant-message'
+import { createAssistantDrafts } from './features/files/assistant-drafts'
 import { AssistantPanel } from './features/files/AssistantPanel'
 import { useFileMenuActions } from './features/files/useFileMenuActions'
 import LocalEditsDialog, { useLocalEdits } from './features/files/LocalEditsDialog'
@@ -65,6 +67,8 @@ export default function App(props: { initialSettings: AppSettings }) {
 function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
   useLanguage()
   const [sessions, setSessions] = useState<SessionTab[]>([])
+  const [assistantDrafts] = useState(createAssistantDrafts)
+  useEffect(() => assistantDrafts.retain(new Set(sessions.map(({ id }) => id))), [assistantDrafts, sessions])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [sessionChooserOpen, setSessionChooserOpen] = useState(false)
   const [shortcutGuideOpen, setShortcutGuideOpen] = useState(false)
@@ -557,6 +561,20 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     if (sessionId === activeSessionId) setPerformancePanelOpen(false)
     closeSession(sessionId)
   }
+  /**
+   * Adds references to the source connection's draft and reveals its AI panel.
+   * @param sessionId Connection that supplied the references.
+   * @param references Captured paths or text extracts.
+   * @returns Whether the connected workspace accepted the references.
+   */
+  function addAssistantReferences(sessionId: string, references: AssistantReference[]): boolean {
+    const session = sessionsRef.current.find(({ id }) => id === sessionId)
+    if (!references.length || session?.kind !== 'files' || session.status !== 'connected') return false
+    assistantDrafts.add(sessionId, references)
+    if (!session.assistantOpen) patchSession(sessionId, { assistantOpen: true })
+    return true
+  }
+
   const { openEntryContextMenu, openDirectoryContextMenu, dispatchFileMenuAction } = useFileMenuActions({
     activeSession,
     connectedSessionId,
@@ -579,6 +597,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
       setCreateDirectoryDialog,
       extractRemoteArchive,
     },
+    addAssistantReferences,
     locateSearchResult,
     openEntryProperties: (sessionId, path) => setEntryProperties({ sessionId, path, anchor: contextMenuAnchorRef.current }),
     patchSession,
@@ -788,7 +807,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
         </header>
 
         <SessionWorkspaceView
-          assistant={assistantOpen && activeSession ? (controls) => <AssistantPanel key={activeSession.id} sessionId={activeSession.id}
+          assistant={assistantOpen && activeSession ? (controls) => <AssistantPanel key={activeSession.id} sessionId={activeSession.id} drafts={assistantDrafts}
             server={connectedProfile ? `${connectedProfile.name} (${connectedProfile.username}@${connectedProfile.host})` : ''}
             directory={currentPath} controls={controls} fileIdentity={activeSession.fileIdentity ?? 'login'}
             onClose={() => patchSession(activeSession.id, { assistantOpen: false })}
@@ -866,6 +885,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
               onCloseScriptExecution: closeScriptExecutionDialog,
               onStopScriptExecution: stopScriptExecution,
               onMenuAction: dispatchFileMenuAction,
+              onAddAssistantSelection: addAssistantReferences,
               onOpenExternalLink: (url) => {
                 void window.remoteFiles.openExternalUrl(url).catch((error) => showToast('error', msg('common.cannotOpenLink', { "value1": errorMessage(error) })))
               },

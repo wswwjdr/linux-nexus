@@ -2,9 +2,10 @@ import { msg, LocalizedError } from '@shared/i18n/messages'
 import { useRef, useState, type DragEvent, type MutableRefObject } from 'react'
 import type { DroppedUploadEntry, RemoteEntry } from '@shared/types'
 
-const remoteMoveMime = 'application/x-linux-nexus-remote-files'
+import { fileReferences, hasRemoteFileDrag, readRemoteFileDrag, writeRemoteFileDrag } from './remote-file-drag'
 
 interface UseFileDragAndDropOptions {
+  sessionId: string
   sortedEntries: RemoteEntry[]
   selectedPathsRef: MutableRefObject<string[]>
   operationActive: boolean
@@ -16,19 +17,6 @@ interface UseFileDragAndDropOptions {
 
 function hasDraggedFiles(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes('Files')
-}
-
-function hasRemoteMove(dataTransfer: DataTransfer): boolean {
-  return Array.from(dataTransfer.types).includes(remoteMoveMime)
-}
-
-function readRemoteMovePaths(dataTransfer: DataTransfer): string[] {
-  try {
-    const paths: unknown = JSON.parse(dataTransfer.getData(remoteMoveMime))
-    return Array.isArray(paths) && paths.every((path) => typeof path === 'string') ? paths : []
-  } catch {
-    return []
-  }
 }
 
 function readFileEntry(entry: FileSystemFileEntry): Promise<File> {
@@ -83,7 +71,13 @@ async function collectDroppedEntries(dataTransfer: DataTransfer): Promise<Droppe
   return [...rootEntries.flat(), ...files]
 }
 
+/**
+ * Handles file uploads and same-session remote moves from the file browser.
+ * @param options Source session, visible entries and operation callbacks.
+ * @returns Drag handlers and drop-target feedback.
+ */
 export function useFileDragAndDrop({
+  sessionId,
   sortedEntries,
   selectedPathsRef,
   operationActive,
@@ -93,6 +87,7 @@ export function useFileDragAndDrop({
   onDragStart,
 }: UseFileDragAndDropOptions) {
   const dragDepthRef = useRef(0)
+  const remoteSourcePaths = useRef(new Set<string>())
   const [dropActive, setDropActive] = useState(false)
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null)
 
@@ -103,15 +98,16 @@ export function useFileDragAndDrop({
     setDropActive(true)
   }
 
+  /** Updates the background drop effect. @param event Browser content drag event. */
   const handleContentDragOver = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
-    if (hasRemoteMove(event.dataTransfer)) {
+    if (hasRemoteFileDrag(event.dataTransfer)) {
       const targetElement = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-entry-path]') : null
       const target = targetElement?.dataset.entryPath
         ? sortedEntries.find((entry) => entry.path === targetElement.dataset.entryPath)
         : undefined
-      const sourcePaths = readRemoteMovePaths(event.dataTransfer)
-      event.dataTransfer.dropEffect = !operationActive && target?.type === 'directory' && !sourcePaths.includes(target.path) ? 'move' : 'none'
+      event.dataTransfer.dropEffect = hasRemoteFileDrag(event.dataTransfer, sessionId) && !operationActive
+        && target?.type === 'directory' && !remoteSourcePaths.current.has(target.path) ? 'move' : 'none'
       return
     }
     event.dataTransfer.dropEffect = hasDraggedFiles(event.dataTransfer) ? 'copy' : 'none'
@@ -124,11 +120,12 @@ export function useFileDragAndDrop({
     if (dragDepthRef.current === 0) setDropActive(false)
   }
 
+  /** Uploads external files dropped on the browser. @param event Browser content drop event. */
   const handleContentDrop = async (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     dragDepthRef.current = 0
     setDropActive(false)
-    if (hasRemoteMove(event.dataTransfer) || !hasDraggedFiles(event.dataTransfer)) return
+    if (hasRemoteFileDrag(event.dataTransfer) || !hasDraggedFiles(event.dataTransfer)) return
     try {
       onDropUpload(await collectDroppedEntries(event.dataTransfer))
     } catch (error) {
@@ -136,6 +133,7 @@ export function useFileDragAndDrop({
     }
   }
 
+  /** Captures the dragged entries. @param entry Dragged row. @param event Row drag event. */
   const handleEntryDragStart = (entry: RemoteEntry, event: DragEvent<HTMLElement>) => {
     if (operationActive || (entry.type !== 'file' && entry.type !== 'directory')) {
       event.preventDefault()
@@ -146,23 +144,21 @@ export function useFileDragAndDrop({
       ? sortedEntries.filter((candidate) => selected.has(candidate.path)
         && (candidate.type === 'file' || candidate.type === 'directory'))
       : [entry]
-    const paths = sources
-      .filter((candidate) => candidate.type === 'file' || candidate.type === 'directory')
-      .map((candidate) => candidate.path)
-    if (paths.length === 0) {
+    const references = fileReferences(sources)
+    if (references.length === 0) {
       event.preventDefault()
       return
     }
     onDragStart()
-    event.dataTransfer.setData(remoteMoveMime, JSON.stringify(paths))
-    event.dataTransfer.effectAllowed = 'move'
+    remoteSourcePaths.current = new Set(references.map(({ path }) => path))
+    writeRemoteFileDrag(event.dataTransfer, sessionId, references)
   }
 
+  /** Highlights a valid move target. @param entry Target row. @param event Row drag event. */
   const handleEntryDragOver = (entry: RemoteEntry, event: DragEvent<HTMLElement>) => {
-    if (!hasRemoteMove(event.dataTransfer)) return
+    if (!hasRemoteFileDrag(event.dataTransfer, sessionId)) return
     event.preventDefault()
-    const paths = readRemoteMovePaths(event.dataTransfer)
-    const validTarget = !operationActive && entry.type === 'directory' && paths.length > 0 && !paths.includes(entry.path)
+    const validTarget = !operationActive && entry.type === 'directory' && !remoteSourcePaths.current.has(entry.path)
     event.dataTransfer.dropEffect = validTarget ? 'move' : 'none'
     setDropTargetPath(validTarget ? entry.path : null)
   }
@@ -172,12 +168,13 @@ export function useFileDragAndDrop({
     setDropTargetPath((current) => current === entry.path ? null : current)
   }
 
+  /** Moves dropped entries after checking the payload. @param entry Target row. @param event Row drop event. */
   const handleEntryDrop = (entry: RemoteEntry, event: DragEvent<HTMLElement>) => {
-    if (!hasRemoteMove(event.dataTransfer)) return
+    if (!hasRemoteFileDrag(event.dataTransfer, sessionId)) return
     event.preventDefault()
     event.stopPropagation()
     setDropTargetPath(null)
-    const paths = readRemoteMovePaths(event.dataTransfer)
+    const paths = readRemoteFileDrag(event.dataTransfer, sessionId).map(({ path }) => path)
     if (operationActive || entry.type !== 'directory' || paths.length === 0) return
     if (paths.includes(entry.path)) {
       onDropError(new LocalizedError(msg('files.cannotMoveAFolderIntoItself')))

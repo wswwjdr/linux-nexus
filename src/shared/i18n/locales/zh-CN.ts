@@ -144,6 +144,13 @@ export default {
     "switchFailed": "修改监控开关失败：{{detail}}"
   },
   assistant: {
+    addReference: "添加到 AI 对话",
+    addSelection: "添加选中文字到 AI 对话",
+    selectionAdded: "已加入 AI 对话草稿",
+    dropReferences: "松开以添加到 AI 对话",
+    removeReference: "移除引用 {{name}}",
+    selectionLines: "第 {{start}}–{{end}} 行",
+    messageTooLong: "消息和引用合计超过 16,000 字符，请缩短正文或移除引用。",
     storageRead: "无法读取助手文件。",
     storageDecrypt: "无法解密助手文件。",
     storageFormat: "助手记录格式无效。",

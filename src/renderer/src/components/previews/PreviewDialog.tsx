@@ -2,6 +2,7 @@ import { useLanguage } from '@/i18n'
 import { tr } from '@shared/i18n/messages'
 import { useId, useRef, type KeyboardEvent, type Ref } from 'react'
 import { ChevronUp, FileText, LoaderCircle, RefreshCw, Save, X } from 'lucide-react'
+import type { AssistantSelectionReference } from '@shared/assistant-message'
 import type { PreviewDialog as PreviewDialogState } from '@/app-types'
 import ImagePreviewDialog from './image/ImagePreviewDialog'
 import MarkdownPreviewDialog from './markdown/MarkdownPreviewDialog'
@@ -23,6 +24,7 @@ export interface PreviewDialogProps {
   textConflictOpen: boolean
   textSearchRef?: Ref<PreviewSearchHandle>
   onClosePreview: () => void
+  onAddTextSelection?: (reference: AssistantSelectionReference) => boolean
   onUpdateTextDraft: (content: string) => void
   onRequestTextSave: (encoding?: TextEncoding) => void
   onOpenExternalLink: (url: string) => void
@@ -45,6 +47,7 @@ export default function PreviewDialog({
   textSearchRef,
   onClosePreview,
   onUpdateTextDraft,
+  onAddTextSelection,
   onRequestTextSave,
   onOpenExternalLink,
 }: PreviewDialogProps) {
@@ -103,8 +106,11 @@ export default function PreviewDialog({
           <button className="icon-button modal-close" title={tr('previews.closePreview')} aria-label={tr('previews.closePreview')} disabled={textBusy} onClick={onClosePreview}><X size={18} /></button>
         </div>
         {previewDialog.kind === 'loading' && <div className="preview-loading"><LoaderCircle className="spin" size={20} />{tr('previews.readingFile')}</div>}
-        {textResult && (
+        {textResult && previewDialog.kind === 'ready' && (
           <TextPreviewPanel
+            key={previewDialog.path}
+            path={previewDialog.path}
+            onAddSelection={active ? onAddTextSelection : undefined}
             ref={textSearchRef}
             encodingControls={active && (
               <>

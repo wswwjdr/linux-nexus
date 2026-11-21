@@ -77,7 +77,7 @@ interface SessionWorkspaceActions {
     'showToast' | 'onSearchOpenChange' | 'onWorkspaceOpenChange' | 'onBlockingChange'
     | 'onRegisterWorkspaceActions' | 'onCloseScriptCommand' | 'onUpdateScriptCommand'
     | 'onSubmitScriptCommand' | 'onCloseScriptExecution' | 'onStopScriptExecution'
-    | 'onMenuAction' | 'onOpenExternalLink'>
+    | 'onMenuAction' | 'onOpenExternalLink' | 'onAddAssistantSelection'>
   loadDirectory: (sessionId: string, remotePath: string) => Promise<boolean>
   setSessionChooserOpen: (open: boolean) => void
   onCancelTransfer: TransferTrayProps['onCancel']
@@ -272,6 +272,7 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
               onCloseScriptExecution={onCloseScriptExecution}
               onStopScriptExecution={onStopScriptExecution}
               onMenuAction={dispatchFileMenuAction}
+              onAddAssistantSelection={actions.fileWorkspace.onAddAssistantSelection}
               onOpenExternalLink={onOpenExternalLink}
             />
           )

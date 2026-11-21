@@ -1,4 +1,5 @@
 import { providerConnectionSchema, providerInputSchema } from '../../shared/assistant-settings'
+import { assistantMessageSchema } from '../../shared/assistant-message'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { LocalizedError, msg } from '../../shared/i18n/messages'
@@ -25,14 +26,14 @@ const request = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('savePrompt'), input: z.strictObject({ profileId: session.sessionId.min(1).optional(), prompt: assistantPromptSchema }) }),
   z.strictObject({ action: z.literal('snapshot'), input: z.strictObject({ ...session, refresh: z.boolean().optional() }) }),
   z.strictObject({ action: z.literal('start'), input: z.strictObject({
-    ...session, conversationId: assistantId.optional(), providerId: assistantId, model: modelId, prompt: z.string().trim().min(1).max(16000),
+    ...session, conversationId: assistantId.optional(), providerId: assistantId, model: modelId, message: assistantMessageSchema,
     directory: assistantDirectory, shareHistory: z.boolean(),
   }) }),
   z.strictObject({ action: z.literal('stop'), input: z.strictObject({ ...session, taskId: assistantId }) }),
   z.strictObject({ action: z.literal('answer'), input: z.strictObject({ ...task, questionId: assistantId, text: z.string().min(1).max(16000) }) }),
   z.strictObject({ action: z.literal('approve'), input: z.strictObject({ ...task, approvalId: assistantId, approved: z.boolean() }) }),
   z.strictObject({ action: z.literal('output'), input: z.strictObject({ ...task, executionId: assistantId, page: z.int().nonnegative() }) }),
-  z.strictObject({ action: z.literal('supplement'), input: z.strictObject({ ...session, taskId: assistantId, text: z.string().trim().min(1).max(16000) }) }),
+  z.strictObject({ action: z.literal('supplement'), input: z.strictObject({ ...session, taskId: assistantId, message: assistantMessageSchema }) }),
   z.strictObject({ action: z.literal('renameConversation'), input: z.strictObject({ ...conversation, title: z.string().trim().min(1).max(120) }) }),
   z.strictObject({ action: z.literal('deleteConversation'), input: z.strictObject(conversation) }),
 ])
@@ -83,7 +84,7 @@ export function registerAssistantIpc(): void {
       case 'answer': return answerAssistantQuestion(input)
       case 'approve': return approveAssistantAction(input)
       case 'output': return assistantOutput(input)
-      case 'supplement': return supplementAssistantTask(input.sessionId, input.taskId, input.text)
+      case 'supplement': return supplementAssistantTask(input.sessionId, input.taskId, input.message)
       case 'renameConversation': return renameAssistantConversation(input.sessionId, input.conversationId, input.title)
       case 'deleteConversation': return deleteAssistantConversation(input.sessionId, input.conversationId)
     }

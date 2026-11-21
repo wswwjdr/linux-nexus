@@ -7,6 +7,7 @@ import { assistantChatModel, assistantProvider, providerFailure } from './assist
 import type { SupportedLanguage } from "../shared/i18n/languages"
 import { removeAssistantConversation, readAssistantMode, readAssistantHistory, readAssistantOutput, readAssistantPrompt, readAssistantSettings, recoverAssistantOutput, saveAssistantMode, saveAssistantConversation, saveAssistantOutput, saveAssistantPrompt } from './assistant-storage'
 import { assistantCommandTools, describeStdinInputFailure } from './assistant-command-tools'
+import { assistantMessageLimit, formatAssistantMessage, type AssistantMessage } from '../shared/assistant-message'
 import { defaultAssistantPrompt } from './assistant-prompt'
 import { getMainWindow, sessions } from './runtime'
 import { endpointKey, profileFromState, readState } from './state-store'
@@ -153,13 +154,14 @@ export function assistantOutput({ sessionId, taskId, executionId, page }: Assist
  * Builds model messages and appends the current directory to the user's prompt.
  * @param previous Earlier turns available for replay or summarization.
  * @param input Validated task input with the normalized current directory.
+ * @param userText Serialized user message checked before the task was accepted.
  * @param model Chat model used to summarize older turns.
  * @param timeout Timeout for the summary request in milliseconds.
  * @param signal Signal that cancels the task and any summary request.
  * @param runtimeContext Session information and prior execution state for the model.
  * @returns Model messages ending with the current user request.
  */
-async function modelMessages(previous: AssistantTurn[], input: StartInput, model: ReturnType<typeof assistantChatModel>,
+async function modelMessages(previous: AssistantTurn[], input: StartInput, userText: string, model: ReturnType<typeof assistantChatModel>,
   timeout: number, signal: AbortSignal, runtimeContext: object): Promise<ModelMessage[]> {
   const turns = previous.filter((turn) => turn.status === 'done' || turn.status === 'limit')
   const recent: AssistantTurn[] = []
@@ -172,8 +174,8 @@ async function modelMessages(previous: AssistantTurn[], input: StartInput, model
   const messages: ModelMessage[] = []
   const older = turns.slice(0, turns.length - recent.length)
   if (older.length) {
-    const transcript = JSON.stringify(older.map(({ prompt, text, tools, supplements }) => ({
-      prompt, text, supplements, evidence: tools.map(({ name, path, status }) => ({ name, path, status })),
+    const transcript = JSON.stringify(older.map(({ message, text, tools, supplements }) => ({
+      message, text, supplements, evidence: tools.map(({ name, path, status }) => ({ name, path, status })),
     })))
     if (transcript.length > 120_000) throw new LocalizedError(msg('assistant.contextLimit'))
     const result = await generateText({ model, maxRetries: 0, maxOutputTokens: 800, timeout,
@@ -189,17 +191,30 @@ async function modelMessages(previous: AssistantTurn[], input: StartInput, model
     ? JSON.stringify(input.directory).replace(/\u2028/gu, '\\u2028').replace(/\u2029/gu, '\\u2029')
     : input.directory
   const directoryLine = renderMessage(msg('assistant.currentDirectory', { path }))
-  messages.push({ role: 'user', content: `${JSON.stringify(runtimeContext)}\n\n${input.prompt}\n\n${directoryLine}` })
+  messages.push({ role: 'user', content: `${JSON.stringify(runtimeContext)}\n\n${userText}\n\n${directoryLine}` })
   return messages
 }
 
 /**
+ * Checks the complete model-facing message before a task or supplement is persisted.
+ * @param message Structured user message.
+ * @returns Serialized text within the accepted size limit.
+ */
+function checkedUserMessage(message: AssistantMessage): string {
+  const text = formatAssistantMessage(message)
+  if (!text) throw new LocalizedError(msg('assistant.invalid'))
+  if (text.length > assistantMessageLimit) throw new LocalizedError(msg('assistant.messageTooLong'))
+  return text
+}
+
+/**
  * Creates a task and persists its initial state before contacting the provider.
- * @param input Validated request with the prompt and current remote directory.
+ * @param input Validated request with the user message and current remote directory.
  * @returns Conversation and task IDs for tracking the new turn.
  */
 export function startAssistantTask(input: StartInput): AssistantRequests['start']['output'] {
   if (shuttingDown) throw new LocalizedError(msg('assistant.taskEnded'))
+  const userText = checkedUserMessage(input.message)
   const context = contextFor(input.sessionId)
   const { serverKey, commands } = context
   const mode = readAssistantMode(serverKey, context.identity)
@@ -217,7 +232,7 @@ export function startAssistantTask(input: StartInput): AssistantRequests['start'
   if (previous.some((turn) => turn.providerId !== provider.id) && !input.shareHistory) throw new LocalizedError(msg('assistant.shareRequired'))
   const limits = readAssistantSettings().limits
   const model = assistantChatModel(provider, input.model, limits.modelTimeoutSeconds * 1000)
-  const turn: AssistantTurn = { id: randomUUID(), prompt: input.prompt, directory: input.directory,
+  const turn: AssistantTurn = { id: randomUUID(), message: input.message, directory: input.directory,
     providerId: provider.id, model: input.model, mode, text: '', activity: [], tools: [], transcript: [], supplements: [], approvals: [], questions: [], status: 'running' }
   const chat = conversation ?? { id: randomUUID(), updatedAt: 0, turns: [] }
   if (!conversation) history.unshift(chat)
@@ -272,7 +287,7 @@ export function startAssistantTask(input: StartInput): AssistantRequests['start'
     try {
       const uncertain = previous.flatMap((past) => past.tools.filter(({ status }) => status === 'unknown')
         .map(({ path, purpose }) => ({ path, purpose }))).slice(-10)
-      const messages = await modelMessages(previous, input, model, timeout, signal,
+      const messages = await modelMessages(previous, input, userText, model, timeout, signal,
         { server: context.endpoint, identity: context.identity, mode, language, uncertainPriorExecutions: uncertain })
       turn.transcript = [messages.at(-1)!]
       const agent = new ToolLoopAgent({ model, tools: command.tools, maxRetries: 0, maxOutputTokens: 4096,
@@ -392,7 +407,7 @@ export function answerAssistantQuestion({ sessionId, taskId, questionId, text }:
   if (!question || !interaction || interaction.signal.aborted) throw new LocalizedError(msg('assistant.taskEnded'))
   if (question.executionId && (text.length > 4096 || /[\r\n\0]/.test(text))) throw new LocalizedError(msg('assistant.invalid'))
   if (!question.executionId) {
-    const item = { id: randomUUID(), text, status: 'delivered' as const }
+    const item = { id: randomUUID(), message: { text, references: [] }, status: 'delivered' as const }
     task.turn.supplements.push(item)
     task.turn.activity.push({ kind: 'supplement', id: item.id })
   }
@@ -406,11 +421,17 @@ export function approveAssistantAction({ sessionId, taskId, approvalId, approved
   resolveInteraction(task, approvalId, approved)
 }
 
-/** Queues a user message for the next model step of the matching active task. */
-export function supplementAssistantTask(sessionId: string, taskId: string, text: string): void {
+/**
+ * Queues a user message for the next model step of the matching active task.
+ * @param sessionId Session that owns the task.
+ * @param taskId Running task ID.
+ * @param message User text and references to deliver.
+ */
+export function supplementAssistantTask(sessionId: string, taskId: string, message: AssistantMessage): void {
   const task = activeTask(sessionId, taskId)
   if (task.turn.supplements.length >= 20) throw new LocalizedError(msg('assistant.limit'))
-  const item = { id: randomUUID(), text, status: 'queued' as 'queued' | 'delivered' | 'undelivered' }
+  const text = checkedUserMessage(message)
+  const item = { id: randomUUID(), message, status: 'queued' as 'queued' | 'delivered' | 'undelivered' }
   task.turn.supplements.push(item)
   task.turn.activity.push({ kind: 'supplement', id: item.id })
   try {

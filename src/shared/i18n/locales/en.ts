@@ -144,6 +144,13 @@ export default {
     "switchFailed": "Could not change the monitoring switch: {{detail}}"
   },
   assistant: {
+    addReference: "Add to AI Chat",
+    addSelection: "Add Selected Text to AI Chat",
+    selectionAdded: "Added to AI chat draft",
+    dropReferences: "Drop to add to AI chat",
+    removeReference: "Remove reference {{name}}",
+    selectionLines: "Lines {{start}}–{{end}}",
+    messageTooLong: "The message and references exceed 16,000 characters. Shorten the message or remove a reference.",
     storageRead: "Could not read the assistant file.",
     storageDecrypt: "Could not decrypt the assistant file.",
     storageFormat: "The assistant record has an invalid format.",
