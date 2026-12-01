@@ -37,12 +37,6 @@
 .performance-title-icon { width: 42px; height: 42px; border-radius: 10px; }
 .performance-popover h2 { margin: 0 0 3px; color: var(--text-strong); font-size: 18px; font-weight: 650; }
 .performance-meta { flex-wrap: wrap; gap: 5px 12px; color: var(--text-secondary); font-size: 12px; }
-.performance-status {
-  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--surface-soft);
-}
-.performance-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.performance-status.live { color: var(--text-success); background: var(--surface-success); }
-.performance-status.warning { background: var(--surface-warning-soft); }
 .performance-popover-actions { gap: 6px; }
 .performance-popover .icon-button.subtle { width: 32px; height: 32px; flex: 0 0 32px; }
 .performance-switch {

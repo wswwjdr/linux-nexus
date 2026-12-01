@@ -5,7 +5,7 @@ import type { PerformanceMonitorState, PerformanceThresholds } from '@shared/typ
 import { PerformanceOverview } from '@/features/performance/PerformanceOverview'
 import { PerformanceResources } from '@/features/performance/PerformanceResources'
 import { MetricNotice } from '@/features/performance/PerformanceReadings'
-import { current, percent, sampleTime, severity, uptime } from '@/features/performance/presentation'
+import { current, percent, severity, uptime } from '@/features/performance/presentation'
 import { useLanguage } from '@/i18n'
 
 interface PerformanceMonitorProps {
@@ -123,8 +123,6 @@ export default function PerformanceMonitor({ state, thresholds, open, onOpenChan
           <div>
             <h2>{tr('common.serverPerformance')}</h2>
             <div className="performance-meta">
-              <span className={`performance-status ${hasErrors && enabled ? 'warning' : enabled && latestAt ? 'live' : ''}`}>{statusText}</span>
-              {enabled && !!latestAt && <span>{tr('common.lastUpdated', { value1: sampleTime(latestAt) })}</span>}
               {enabled && uptimeSeconds !== undefined && <span>{tr('common.uptime')} <strong>{uptime(uptimeSeconds)}</strong></span>}
             </div>
           </div>
