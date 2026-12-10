@@ -5,7 +5,18 @@ import type { ScriptExecutionRequest, ScriptExecutionEvent } from './script-exec
 import type { ConnectResult, TrustHostKeyInput, SessionKind, TerminalOutputEvent, ConnectionClosedEvent, FileElevationResult, FileRootExitResult, FileRootExpiredEvent } from './sessions'
 import type { PerformanceMonitorState } from './performance'
 import type { AppSettings, AppSettingsUpdate, AppBootstrap } from './settings'
-import type { DroppedUploadEntry, TransferResult, OperationExecutionRequest, OperationExecutionResult, UploadSelectionRequest, UploadSelection, UploadExecutionRequest, TransferProgress, TransferQueuedEvent } from './transfers'
+import type {
+  DirectoriesChangedEvent,
+  DroppedUploadEntry,
+  FileTaskChildrenUpdate,
+  FileTaskSnapshot,
+  FileTasksUpdate,
+  OperationExecutionRequest,
+  OperationExecutionResult,
+  SessionCloseGuard,
+  TransferChildSnapshot,
+  TransferEnqueueResult,
+} from './transfers'
 import type { PreviewResult, TextLineEnding, LogPreviewPage, TextEncoding, TextSaveOptions, TextSaveResult } from './previews'
 import type { DependencyCheckResult, DependencyInstallResult } from './dependencies'
 import type { PreviewType } from '../file-type-registry'
@@ -30,6 +41,7 @@ export interface RemoteFilesApi {
   deleteProfile(profileId: string): Promise<void>
   connect(sessionId: string, profileId: string, kind: SessionKind, cols: number, rows: number, startPath: string, rootSourceSessionId?: string): Promise<ConnectResult>
   trustHostKey(input: TrustHostKeyInput): Promise<void>
+  checkSessionCloseGuard(sessionId: string): Promise<SessionCloseGuard>
   disconnect(sessionId: string): Promise<void>
   enterFileRoot(sessionId: string, password?: string): Promise<FileElevationResult>
   cancelFileRootEntry(sessionId: string): Promise<void>
@@ -71,11 +83,11 @@ export interface RemoteFilesApi {
   cancelContentSearch(requestId: string): Promise<boolean>
   startScriptExecution(request: ScriptExecutionRequest): Promise<void>
   cancelScriptExecution(requestId: string): Promise<boolean>
-  selectUploadSources(request: UploadSelectionRequest): Promise<UploadSelection | null>
-  executeUpload(request: UploadExecutionRequest): Promise<TransferResult>
-  cancelUploadSelection(selectionId: string): Promise<boolean>
+  uploadFiles(sessionId: string, remoteDirectory: string): Promise<TransferEnqueueResult>
+  uploadFolder(sessionId: string, remoteDirectory: string): Promise<TransferEnqueueResult>
+  uploadDroppedEntries(sessionId: string, remoteDirectory: string, entries: DroppedUploadEntry[]): Promise<TransferEnqueueResult>
   getPathForFile(file: File): string
-  downloadEntries(requestId: string, sessionId: string, remotePaths: string[]): Promise<TransferResult>
+  downloadEntries(sessionId: string, remotePaths: string[]): Promise<TransferEnqueueResult>
   /** Downloads a single remote file and opens the Windows application picker. */
   openLocalEdit(sessionId: string, remotePath: string): Promise<void>
   /** Returns the current app-managed local editing tasks. */
@@ -90,9 +102,18 @@ export interface RemoteFilesApi {
   discardLocalEdit(id: string): Promise<void>
   /** Subscribes to task changes and returns the unsubscribe callback. */
   onLocalEdits(callback: (update: LocalEditUpdate) => void): () => void
-  cancelTransfer(requestId: string): Promise<boolean>
+  listFileTasks(): Promise<FileTaskSnapshot[]>
+  getFileTaskChildren(taskId: string): Promise<TransferChildSnapshot[]>
+  setExpandedFileTasks(taskIds: string[]): Promise<void>
+  cancelFileTask(taskId: string): Promise<boolean>
+  cancelFileTaskChild(taskId: string, childId: string): Promise<boolean>
+  cancelAllFileTasks(profileId: string): Promise<number>
+  retryFileTask(taskId: string): Promise<boolean>
+  retryFileTaskChild(taskId: string, childId: string): Promise<boolean>
+  retryFailedFileTasks(profileId: string): Promise<number>
+  dismissFileTask(taskId: string): Promise<boolean>
+  clearFinishedFileTasks(profileId: string): Promise<void>
   executeOperation(request: OperationExecutionRequest): Promise<OperationExecutionResult>
-  cancelOperation(requestId: string): Promise<boolean>
   createRemoteDirectory(sessionId: string, remoteDirectory: string, name: string): Promise<void>
   renameRemoteEntry(sessionId: string, remotePath: string, name: string): Promise<string>
   copyRemotePath(sessionId: string, remotePath: string): Promise<void>
@@ -117,8 +138,9 @@ export interface RemoteFilesApi {
     snapshotSize?: number,
   ): Promise<LogPreviewPage>
   releasePreview(token: string): Promise<void>
-  onTransferProgress(callback: (progress: TransferProgress) => void): () => void
-  onTransferQueued(callback: (event: TransferQueuedEvent) => void): () => void
+  onFileTasksUpdate(callback: (update: FileTasksUpdate) => void): () => void
+  onFileTaskChildrenUpdate(callback: (update: FileTaskChildrenUpdate) => void): () => void
+  onDirectoriesChanged(callback: (event: DirectoriesChangedEvent) => void): () => void
   onNameSearchEvent(callback: (event: NameSearchEvent) => void): () => void
   onContentSearchEvent(callback: (event: ContentSearchEvent) => void): () => void
   onScriptExecutionEvent(callback: (event: ScriptExecutionEvent) => void): () => void

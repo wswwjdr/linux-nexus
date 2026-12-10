@@ -3,10 +3,12 @@ import type { AssistantEvent, AssistantRequest } from '@shared/types/assistant'
 import type { UpdateState } from '@shared/types/app-update'
 import type {
   ConnectionClosedEvent,
+  DirectoriesChangedEvent,
+  DroppedUploadEntry,
   FileRootExpiredEvent,
+  FileTaskChildrenUpdate,
+  FileTasksUpdate,
   OperationExecutionRequest,
-  UploadSelectionRequest,
-  UploadExecutionRequest,
   PreviewType,
   TextEncoding,
   TextSaveOptions,
@@ -21,8 +23,6 @@ import type {
   ScriptExecutionEvent,
   ScriptExecutionRequest,
   SaveProfileInput,
-  TransferProgress,
-  TransferQueuedEvent,
   TerminalOutputEvent,
   TrustHostKeyInput,
   SessionKind,
@@ -64,6 +64,7 @@ const api: RemoteFilesTransport = {
   connect: (sessionId, profileId, kind, cols, rows, startPath, rootSourceSessionId) =>
     ipcRenderer.invoke('connection:connect', sessionId, profileId, kind, cols, rows, startPath, rootSourceSessionId),
   trustHostKey: (input: TrustHostKeyInput) => ipcRenderer.invoke('host-key:trust', input),
+  checkSessionCloseGuard: (sessionId: string) => ipcRenderer.invoke('connection:close-guard', sessionId),
   disconnect: (sessionId: string) => ipcRenderer.invoke('connection:disconnect', sessionId),
   enterFileRoot: (sessionId, password) => ipcRenderer.invoke('files:root-enter', sessionId, password),
   cancelFileRootEntry: (sessionId) => ipcRenderer.invoke('files:root-cancel', sessionId),
@@ -140,12 +141,13 @@ const api: RemoteFilesTransport = {
   cancelContentSearch: (requestId: string) => ipcRenderer.invoke('files:content-search-cancel', requestId),
   startScriptExecution: (request: ScriptExecutionRequest) => ipcRenderer.invoke('files:script-execution-start', request),
   cancelScriptExecution: (requestId: string) => ipcRenderer.invoke('files:script-execution-cancel', requestId),
-  selectUploadSources: (request: UploadSelectionRequest) => ipcRenderer.invoke('files:upload-select', request),
-  executeUpload: (request: UploadExecutionRequest) => ipcRenderer.invoke('files:upload-execute', request),
-  cancelUploadSelection: (selectionId: string) => ipcRenderer.invoke('files:upload-selection-cancel', selectionId),
+  uploadFiles: (sessionId: string, remoteDirectory: string) => ipcRenderer.invoke('files:upload-files', sessionId, remoteDirectory),
+  uploadFolder: (sessionId: string, remoteDirectory: string) => ipcRenderer.invoke('files:upload-folder', sessionId, remoteDirectory),
+  uploadDroppedEntries: (sessionId: string, remoteDirectory: string, entries: DroppedUploadEntry[]) =>
+    ipcRenderer.invoke('files:upload-dropped', sessionId, remoteDirectory, entries),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
-  downloadEntries: (requestId: string, sessionId: string, remotePaths: string[]) =>
-    ipcRenderer.invoke('files:download', requestId, sessionId, remotePaths),
+  downloadEntries: (sessionId: string, remotePaths: string[]) =>
+    ipcRenderer.invoke('files:download', sessionId, remotePaths),
   openLocalEdit: (sessionId, path) => ipcRenderer.invoke('files:local-edit-open', sessionId, path),
   listLocalEdits: () => ipcRenderer.invoke('files:local-edits-list'),
   uploadLocalEdit: id => ipcRenderer.invoke('files:local-edit-upload', id),
@@ -157,9 +159,18 @@ const api: RemoteFilesTransport = {
     ipcRenderer.on('files:local-edits', listener)
     return () => ipcRenderer.removeListener('files:local-edits', listener)
   },
-  cancelTransfer: (requestId: string) => ipcRenderer.invoke('files:transfer-cancel', requestId),
+  listFileTasks: () => ipcRenderer.invoke('files:tasks-list'),
+  getFileTaskChildren: (taskId: string) => ipcRenderer.invoke('files:task-children', taskId),
+  setExpandedFileTasks: (taskIds: string[]) => ipcRenderer.invoke('files:tasks-set-expanded', taskIds),
+  cancelFileTask: (taskId: string) => ipcRenderer.invoke('files:task-cancel', taskId),
+  cancelFileTaskChild: (taskId: string, childId: string) => ipcRenderer.invoke('files:task-child-cancel', taskId, childId),
+  cancelAllFileTasks: (profileId: string) => ipcRenderer.invoke('files:tasks-cancel-all', profileId),
+  retryFileTask: (taskId: string) => ipcRenderer.invoke('files:task-retry', taskId),
+  retryFileTaskChild: (taskId: string, childId: string) => ipcRenderer.invoke('files:task-child-retry', taskId, childId),
+  retryFailedFileTasks: (profileId: string) => ipcRenderer.invoke('files:tasks-retry-failed', profileId),
+  dismissFileTask: (taskId: string) => ipcRenderer.invoke('files:task-dismiss', taskId),
+  clearFinishedFileTasks: (profileId: string) => ipcRenderer.invoke('files:tasks-clear-finished', profileId),
   executeOperation: (request: OperationExecutionRequest) => ipcRenderer.invoke('files:operation-execute', request),
-  cancelOperation: (requestId: string) => ipcRenderer.invoke('files:operation-cancel', requestId),
   createRemoteDirectory: (sessionId: string, remoteDirectory: string, name: string) =>
     ipcRenderer.invoke('files:create-directory', sessionId, remoteDirectory, name),
   renameRemoteEntry: (sessionId: string, remotePath: string, name: string) =>
@@ -180,15 +191,20 @@ const api: RemoteFilesTransport = {
   readLogPreview: (sessionId: string, remotePath: string, beforeOffset?: number, snapshotSize?: number) =>
     ipcRenderer.invoke('files:preview-log', sessionId, remotePath, beforeOffset, snapshotSize),
   releasePreview: (token: string) => ipcRenderer.invoke('files:preview-release', token),
-  onTransferProgress: (callback: (progress: TransferProgress) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, progress: TransferProgress) => callback(progress)
-    ipcRenderer.on('files:transfer-progress', listener)
-    return () => ipcRenderer.removeListener('files:transfer-progress', listener)
+  onFileTasksUpdate: (callback: (update: FileTasksUpdate) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: FileTasksUpdate) => callback(update)
+    ipcRenderer.on('files:tasks-update', listener)
+    return () => ipcRenderer.removeListener('files:tasks-update', listener)
   },
-  onTransferQueued: (callback: (event: TransferQueuedEvent) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, queuedEvent: TransferQueuedEvent) => callback(queuedEvent)
-    ipcRenderer.on('files:transfer-queued', listener)
-    return () => ipcRenderer.removeListener('files:transfer-queued', listener)
+  onFileTaskChildrenUpdate: (callback: (update: FileTaskChildrenUpdate) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: FileTaskChildrenUpdate) => callback(update)
+    ipcRenderer.on('files:task-children-update', listener)
+    return () => ipcRenderer.removeListener('files:task-children-update', listener)
+  },
+  onDirectoriesChanged: (callback: (event: DirectoriesChangedEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, event: DirectoriesChangedEvent) => callback(event)
+    ipcRenderer.on('files:directories-changed', listener)
+    return () => ipcRenderer.removeListener('files:directories-changed', listener)
   },
   onNameSearchEvent: (callback: (event: NameSearchEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, searchEvent: NameSearchEvent) => callback(searchEvent)

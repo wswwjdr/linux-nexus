@@ -1,6 +1,6 @@
 import { renderMessage, tr } from '@shared/i18n/messages'
 import { useLanguage } from '@/i18n'
-import { Archive, ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, ClipboardPaste, Copy, Eye, FileText, FolderOpen, FolderPlus, Info, Pencil, Play, Plus, Scissors, Terminal, Trash2, Upload, type LucideIcon } from 'lucide-react'
+import { Archive, ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, ClipboardPaste, Copy, Eye, FileText, FolderOpen, FolderPlus, FolderUp, Info, Pencil, Play, Plus, Scissors, Terminal, Trash2, Upload, type LucideIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from 'react'
 import type { FileTypeExtensions } from '@shared/types'
 import type { ContextMenuPosition } from '@/app-types'
@@ -37,6 +37,7 @@ const icons: Record<FileMenuIcon, LucideIcon> = {
   'file-text': FileText,
   'folder-open': FolderOpen,
   'folder-plus': FolderPlus,
+  'folder-up': FolderUp,
   info: Info,
   pencil: Pencil,
   play: Play,

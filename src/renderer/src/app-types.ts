@@ -1,6 +1,6 @@
 import { type LanguagePreference } from '@shared/i18n/languages'
 import { type MessageValue } from '@shared/i18n/messages'
-import type { CommandAlias, FileIdentity, LogPreviewPage, PerformanceThresholds, FileTypeExtensions, PreviewLimits, PreviewResult, RemoteEntry, ScriptExecutionRequest, ServerProfile, SessionKind, ThemeMode, TransferFailure, TransferFileProgress } from '@shared/types'
+import type { CommandAlias, FileIdentity, LogPreviewPage, PerformanceThresholds, FileTypeExtensions, PreviewLimits, PreviewResult, RemoteEntry, ScriptExecutionRequest, ServerProfile, SessionKind, ThemeMode } from '@shared/types'
 import type { FileContextMenuContext } from './features/files/file-menu'
 
 export interface ProfileForm {
@@ -30,21 +30,6 @@ export interface PendingAliasHostKey {
 export interface CommandAliasConfirmation {
   alias: CommandAlias
   profileName: string
-}
-
-export interface TransferJob {
-  sessionId: string
-  profileName: string
-  name: MessageValue
-  direction: 'upload' | 'download'
-  transferred: number
-  total: number
-  fileCount?: number
-  completedFiles: number
-  failedFiles: number
-  activeFiles: TransferFileProgress[]
-  failures: TransferFailure[]
-  state: 'starting' | 'queued' | 'running' | 'cancelling' | 'complete' | 'completed-with-errors' | 'cancelled'
 }
 
 export interface SessionTab {

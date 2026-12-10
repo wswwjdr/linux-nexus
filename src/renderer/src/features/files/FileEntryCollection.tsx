@@ -16,7 +16,7 @@ interface FileEntryCollectionProps {
   viewMode: FileViewMode
   dropTargetPath: string | null
   hoveredPath: string | null
-  operationActive: boolean
+  cutPaths: ReadonlySet<string>
   hoverCardRef: RefObject<HTMLDivElement | null>
   onToggleSort: (column: SortColumn) => void
   onEntryClick: (path: string, event: MouseEvent<HTMLElement>) => void
@@ -75,7 +75,7 @@ export default function FileEntryCollection({
   viewMode,
   dropTargetPath,
   hoveredPath,
-  operationActive,
+  cutPaths,
   hoverCardRef,
   onToggleSort,
   onEntryClick,
@@ -108,10 +108,10 @@ export default function FileEntryCollection({
           {virtual.before > 0 && <tr aria-hidden="true"><td colSpan={4} style={{ height: virtual.before, padding: 0, border: 0 }} /></tr>}
           {visibleEntries.map((entry) => (
             <tr
-              className={'file-row ' + (entry.path === highlightedPath ? 'entry-highlight ' : '') + (selected.has(entry.path) ? 'selected ' : '') + (dropTargetPath === entry.path ? 'drop-target' : '')}
+              className={'file-row ' + (entry.path === highlightedPath ? 'entry-highlight ' : '') + (selected.has(entry.path) ? 'selected ' : '') + (cutPaths.has(entry.path) ? 'is-cut ' : '') + (dropTargetPath === entry.path ? 'drop-target' : '')}
               key={entry.path}
               data-entry-path={entry.path}
-              draggable={!operationActive && (entry.type === 'file' || entry.type === 'directory')}
+              draggable={entry.type === 'file' || entry.type === 'directory'}
               aria-selected={selected.has(entry.path)}
               tabIndex={entry.path === highlightedPath ? 0 : -1}
               onClick={(event) => onEntryClick(entry.path, event)}
@@ -149,10 +149,10 @@ export default function FileEntryCollection({
     <div className="file-icon-grid" style={{ gridTemplateColumns: `repeat(${virtual.columns}, minmax(0, 1fr))`, paddingTop: 16 + virtual.before, paddingBottom: 16 + virtual.after }}>
       {visibleEntries.map((entry) => (
         <article
-          className={'file-tile ' + (entry.path === highlightedPath ? 'entry-highlight ' : '') + (selected.has(entry.path) ? 'selected ' : '') + (dropTargetPath === entry.path ? 'drop-target' : '')}
+          className={'file-tile ' + (entry.path === highlightedPath ? 'entry-highlight ' : '') + (selected.has(entry.path) ? 'selected ' : '') + (cutPaths.has(entry.path) ? 'is-cut ' : '') + (dropTargetPath === entry.path ? 'drop-target' : '')}
           key={entry.path}
           data-entry-path={entry.path}
-          draggable={!operationActive && (entry.type === 'file' || entry.type === 'directory')}
+          draggable={entry.type === 'file' || entry.type === 'directory'}
           aria-label={entry.name}
           aria-describedby={hoveredPath === entry.path ? 'entry-hover-details' : undefined}
           tabIndex={entry.path === highlightedPath ? 0 : -1}

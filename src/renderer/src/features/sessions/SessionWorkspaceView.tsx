@@ -7,9 +7,10 @@ import FileBrowser from '../files/FileBrowser'
 import FileSessionWorkspace from '../files/FileSessionWorkspace'
 import FileContextMenu from '../files/FileContextMenu'
 import ServerList from '../../components/ServerList'
-import TransferTray from '../../components/TransferTray'
+import FileTaskCenterPanel from '../../components/FileTaskCenterPanel'
 import TerminalPanel from '../../components/TerminalPanel'
-import type { FileTypeExtensions, RemoteEntry, ServerProfile } from '@shared/types'
+import type { FileTaskSnapshot, FileTypeExtensions, PasteStrategy, RemoteEntry, ServerProfile, TransferChildSnapshot } from '@shared/types'
+import type { RemoteClipboardState } from '../files/FileClipboardBar'
 import type {
   BrowserContextMenu,
   FileViewMode,
@@ -17,7 +18,6 @@ import type {
   SessionContextMenuState,
   SessionTab,
   SortColumn,
-  TransferJob,
 } from '../../app-types'
 import type { useSessionOperations } from './useSessionOperations'
 import SessionTabBar from './SessionTabBar'
@@ -28,7 +28,6 @@ import type { ScriptCommandDialog } from '../files/useScriptExecution'
 type FileBrowserProps = ComponentProps<typeof FileBrowser>
 type FileWorkspaceProps = ComponentProps<typeof FileSessionWorkspace>
 type ServerListProps = ComponentProps<typeof ServerList>
-type TransferTrayProps = ComponentProps<typeof TransferTray>
 type TerminalPanelProps = ComponentProps<typeof TerminalPanel>
 type SessionOperations = ReturnType<typeof useSessionOperations>
 type RemoteOperations = ReturnType<typeof useRemoteOperations>
@@ -48,7 +47,9 @@ interface SessionWorkspaceState {
   breadcrumbs: Array<{ label: string; path: string }>
   sort: SessionTab['sort']
   sortedEntries: RemoteEntry[]
-  operationActive: boolean
+  clipboard: RemoteClipboardState | null
+  canPasteRemote: boolean
+  cutPaths: ReadonlySet<string>
   highlightedPath: string | null
   sessionContextMenu: SessionContextMenuState | null
   browserContextMenu: BrowserContextMenu | null
@@ -58,14 +59,19 @@ interface SessionWorkspaceState {
   scriptExecutionDialogs: ReadonlyMap<string, ScriptExecutionDialogState>
   fileTypeExtensions: FileTypeExtensions
   sshCopyOnSelect: boolean
-  transfers: Record<string, TransferJob>
+  fileTasks: FileTaskSnapshot[]
+  taskPanelOpen: boolean
+  expandedFolderIds: string[]
+  childrenByTaskId: Record<string, TransferChildSnapshot[]>
 }
 
 interface SessionWorkspaceActions {
   sessions: Pick<SessionOperations,
     'closeSession' | 'openSessionContextMenu' | 'handleSessionTabContextMenuKeyDown' | 'duplicateSession' | 'reorderSession' | 'activateSession' | 'reconnectSession' | 'navigate'>
   remoteFiles: Pick<RemoteOperations,
-    'requestRemoteEntriesDeletion' | 'beginRemoteMove' | 'extractRemoteArchive'>
+    'requestRemoteEntriesDeletion' | 'beginRemoteMove' | 'extractRemoteArchive' | 'removeClipboardItem' | 'clearRemoteClipboard'> & {
+      pasteCurrentDirectory: (strategy: PasteStrategy) => void
+    }
   browser: Pick<FileBrowserProps,
     'onOpenFile' | 'onOpenEntryContextMenu' | 'onOpenDirectoryContextMenu' | 'onDropUpload' | 'onError'>
   serverList: Pick<ServerListProps, 'onAdd' | 'onConnect' | 'onEdit' | 'onSetPinned' | 'onDelete'>
@@ -80,8 +86,16 @@ interface SessionWorkspaceActions {
     | 'onMenuAction' | 'onOpenExternalLink' | 'onAddAssistantSelection'>
   loadDirectory: (sessionId: string, remotePath: string) => Promise<boolean>
   setSessionChooserOpen: (open: boolean) => void
-  onCancelTransfer: TransferTrayProps['onCancel']
-  onDismissTransfer: TransferTrayProps['onDismiss']
+  onMinimizeTaskPanel: () => void
+  onCancelTask: (taskId: string) => void
+  onCancelTaskChild: (taskId: string, childId: string) => void
+  onCancelAllTasks: () => void
+  onRetryTask: (taskId: string) => void
+  onRetryTaskChild: (taskId: string, childId: string) => void
+  onRetryFailedTasks: () => void
+  onToggleFolderChildren: (taskId: string) => void
+  onDismissTask: (taskId: string) => void
+  onClearFinishedTasks: () => void
   onCloseBrowserContextMenu: () => void
   patchSession: (sessionId: string, patch: Partial<SessionTab>) => void
   toggleSort: (column: SortColumn) => void
@@ -101,17 +115,24 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
   const { state, actions, sessionContextMenuRef, contextMenuAnchorRef } = props
   const {
     sessions, profiles, offlineProfiles, activeSession, activeSessionId, connectedSessionId,
-    currentPath, entries, loading, viewMode, breadcrumbs, sort, sortedEntries, operationActive,
+    currentPath, entries, loading, viewMode, breadcrumbs, sort, sortedEntries,
+    clipboard, canPasteRemote, cutPaths,
     highlightedPath, sessionContextMenu, browserContextMenu, searchOpenSessionIds,
     scriptCommandDialogs, scriptExecutionDialogs,
-    fileTypeExtensions, sshCopyOnSelect, transfers,
+    fileTypeExtensions, sshCopyOnSelect, fileTasks, taskPanelOpen, expandedFolderIds, childrenByTaskId,
   } = state
   const {
     duplicateSession,
     reconnectSession,
     navigate,
   } = actions.sessions
-  const { requestRemoteEntriesDeletion, beginRemoteMove, extractRemoteArchive } = actions.remoteFiles
+  const {
+    requestRemoteEntriesDeletion,
+    beginRemoteMove,
+    pasteCurrentDirectory,
+    removeClipboardItem,
+    clearRemoteClipboard,
+  } = actions.remoteFiles
   const {
     onOpenEntryContextMenu,
     onOpenDirectoryContextMenu,
@@ -136,12 +157,23 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     onMenuAction,
     onOpenExternalLink,
   } = actions.fileWorkspace
-  const { loadDirectory, setSessionChooserOpen, onCancelTransfer, onDismissTransfer, onCloseBrowserContextMenu } = actions
+  const {
+    setSessionChooserOpen,
+    onMinimizeTaskPanel,
+    onCancelTask,
+    onCancelTaskChild,
+    onCancelAllTasks,
+    onRetryTask,
+    onRetryTaskChild,
+    onRetryFailedTasks,
+    onToggleFolderChildren,
+    onDismissTask,
+    onClearFinishedTasks,
+    onCloseBrowserContextMenu,
+  } = actions
   const toggleSort = actions.toggleSort
   const patchSession = actions.patchSession
   const reportTerminalError = actions.terminal.onError
-  const cancelTransferJob = actions.onCancelTransfer
-  const dismissTransfer = actions.onDismissTransfer
   const dispatchFileMenuAction = onMenuAction
 
   return (
@@ -183,7 +215,9 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
               sort={sort}
               sortedEntries={sortedEntries}
               selectedPaths={activeSession.selectedPaths}
-              operationActive={operationActive}
+              clipboard={clipboard}
+              canPaste={canPasteRemote}
+              cutPaths={cutPaths}
               highlightedPath={highlightedPath}
               onViewModeChange={(mode) => patchSession(activeSession.id, { viewMode: mode })}
               onNavigate={navigate}
@@ -195,6 +229,9 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
               onDeleteEntries={requestRemoteEntriesDeletion}
               onDropUpload={uploadDroppedEntries}
               onDropMove={beginRemoteMove}
+              onPasteClipboard={pasteCurrentDirectory}
+              onRemoveClipboardItem={removeClipboardItem}
+              onClearClipboard={clearRemoteClipboard}
               onError={onError}
             />
             </AssistantSplit>
@@ -291,11 +328,21 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
 
         </div>
 
-        <TransferTray
-          sessionId={activeSessionId}
-          transfers={transfers}
-          onCancel={cancelTransferJob}
-          onDismiss={dismissTransfer}
+        <FileTaskCenterPanel
+          open={taskPanelOpen}
+          tasks={fileTasks}
+          expandedFolderIds={expandedFolderIds}
+          childrenByTaskId={childrenByTaskId}
+          onMinimize={onMinimizeTaskPanel}
+          onCancel={onCancelTask}
+          onCancelChild={onCancelTaskChild}
+          onCancelAll={onCancelAllTasks}
+          onRetry={onRetryTask}
+          onRetryChild={onRetryTaskChild}
+          onRetryFailed={onRetryFailedTasks}
+          onToggleFolderChildren={onToggleFolderChildren}
+          onDismiss={onDismissTask}
+          onClearFinished={onClearFinishedTasks}
         />
     </>
   )

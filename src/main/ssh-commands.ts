@@ -62,6 +62,7 @@ export interface RemoteCommandOptions {
   maxStderrBytes?: number
   timeoutMs?: number | null
   keepStdinOpen?: boolean
+  closeStdinOnCancel?: boolean
   pty?: PseudoTtyOptions
   managedTermination?: boolean
 }
@@ -190,6 +191,10 @@ function executeSshCommand(client: Client, command: string, options: RemoteComma
           finish(new RemoteTerminationError(reason!, 'unknown'))
         }
       }, 2000)
+      if (options.closeStdinOnCancel && authenticated) {
+        try { stream.write('CANCEL\n') } catch { /* The peer may already have closed. */ }
+        try { stream.end() } catch { /* The peer may already have closed. */ }
+      }
       try { stream.signal('TERM') } catch { /* The peer may already have closed. */ }
     }
     const cancel = () => stop('cancelled')

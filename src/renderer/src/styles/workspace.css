@@ -221,33 +221,6 @@ button.terminal-history-option:is(:hover, :focus-visible) { background: var(--te
 .global-toast > svg, .global-toast > button { flex-shrink: 0; }
 .global-toast-action { color:var(--text-warning); }
 .global-toast-action:hover:not(:disabled) { color:var(--text-warning); background:var(--surface-warning-soft); border-color:var(--border-warning); }
-.transfer-tray { position: absolute; right: 20px; bottom: 76px; z-index: 2; width: 360px; max-width: calc(100% - 40px); max-height: min(65vh, 600px); overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
-.transfer-item { min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 10px; border:1px solid var(--line); border-radius: var(--radius); background:var(--surface-raised); box-shadow: var(--shadow-transfer); }
-.transfer-state-icon { width: 27px; height: 27px; display: grid; flex: 0 0 auto; place-items: center; color:var(--text-info); background:var(--surface-info); border-radius: 5px; }
-.transfer-state-icon.complete { color:var(--text-success); background:var(--surface-success); }
-.transfer-state-icon.failed { color:var(--text-danger); background:var(--surface-danger); }
-.transfer-state-icon.cancelled { color:var(--text-secondary); background:var(--surface-soft); }
-.transfer-copy { min-width: 0; flex: 1; }
-.transfer-line { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; color:var(--text-primary); font-size: 11px; }
-.transfer-line span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.transfer-line span:last-child { flex: 0 0 auto; color:var(--text-secondary); }
-.transfer-source { margin: -3px 0 5px; overflow: hidden; color:var(--text-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.progress-track { height: 3px; overflow: hidden; background:var(--surface-selected); border-radius: 2px; }
-.progress-fill { height: 100%; background:var(--text-info); transition: width .15s; }
-.progress-fill.complete { background:var(--text-success); }
-.progress-fill.failed { background:var(--text-danger); }
-.progress-fill.cancelled { background:var(--text-subtle); }
-.transfer-active-files { display: grid; gap: 8px; max-height: 170px; margin-top: 9px; overflow-y: auto; }
-.transfer-active-file { min-width: 0; }
-.transfer-active-line { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; color:var(--text-primary); font-size: 10px; }
-.transfer-active-line span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.transfer-active-line span:last-child { flex: 0 0 auto; color:var(--text-secondary); }
-.transfer-active-file .progress-track { height: 2px; }
-.transfer-failures { margin-top: 8px; color:var(--text-danger); font-size: 11px; }
-.transfer-failures summary { width: fit-content; cursor: pointer; }
-.transfer-failure-list { display: grid; gap: 7px; max-height: 180px; margin-top: 7px; overflow-y: auto; }
-.transfer-failure { display: grid; gap: 2px; min-width: 0; padding-top: 6px; border-top:1px solid var(--border-danger); overflow-wrap: anywhere; }
-.transfer-failure small { color:var(--text-danger); font-size: 10px; }
 .session-launcher-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
 .session-launcher-header h2 { margin: 0; color:var(--text-strong); font-size: 16px; font-weight: 650; }
 .session-launcher-label { display: block; margin: 0 0 8px; color:var(--text-secondary); font-size: 11px; font-weight: 600; }

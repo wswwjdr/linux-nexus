@@ -1,37 +1,106 @@
 import { type MessageValue } from '../i18n/messages'
-export interface TransferFileProgress {
-  remotePath: string
-  transferred: number
-  total: number
+
+export type FileTaskKind = 'copy' | 'move' | 'extract' | 'upload' | 'download'
+export type FileTaskQueueLane = 'remote' | 'transfer'
+export type FileTaskPhase =
+  | 'queued'
+  | 'scanning'
+  | 'running'
+  | 'cancelling'
+  | 'completed'
+  | 'completed-with-errors'
+  | 'failed'
+  | 'cancelled'
+
+export type TransferEntryShape = 'file' | 'folder'
+
+export type TransferChildPhase =
+  | 'queued'
+  | 'running'
+  | 'cancelling'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export interface TransferChildSnapshot {
+  id: string
+  parentId: string
+  relativePath: string
+  name: string
+  sourcePath: string
+  destinationPath: string
+  phase: TransferChildPhase
+  transferredBytes: number
+  totalBytes: number
+  bytesPerSecond: number
+  error?: MessageValue
+  canRetry: boolean
 }
 
-export interface TransferFailure {
+export interface FileTaskCurrentItem {
+  path: string
+  name: string
+}
+
+export interface FileTaskFailure {
   path: string
   message: MessageValue
 }
 
-export interface TransferProgress {
-  requestId: string
-  sessionId: string
+export interface FileTaskSnapshot {
+  id: string
+  kind: FileTaskKind
+  queue: FileTaskQueueLane
+  entryShape?: TransferEntryShape
   profileId: string
-  remotePath: string
-  direction: 'upload' | 'download'
-  transferred: number
-  total: number
-  fileCount: number
-  completedFiles: number
-  failedFiles: number
-  activeFiles: TransferFileProgress[]
+  sessionId: string
+  title: MessageValue
+  phase: FileTaskPhase
+  strategy?: OperationExecutionStrategy
+  sourceDirectory?: string
+  sourcePaths: string[]
+  targetDirectory: string
+  completedItems: number
+  skippedItems: number
+  failedItems: number
+  cancelledItems: number
+  totalItems: number | null
+  scannedItems: number
+  transferredBytes?: number
+  totalBytes?: number
+  bytesPerSecond?: number
+  currentItems: FileTaskCurrentItem[]
+  failures: FileTaskFailure[]
+  error?: MessageValue
+  cancelUncertain?: boolean
+  canRetry?: boolean
+  childCount?: number
 }
 
-export interface TransferQueuedEvent {
-  requestId: string
+export interface FileTasksUpdate {
+  tasks: FileTaskSnapshot[]
+}
+
+export interface FileTaskChildrenUpdate {
+  taskId: string
+  children: TransferChildSnapshot[]
+}
+
+export interface DirectoriesChangedEvent {
+  profileId: string
+  directories: string[]
+}
+
+export interface SessionCloseGuard {
+  activeTransferCount: number
+  activeRemoteOpCount: number
+  requiresConfirmation: boolean
+  reason?: 'last-server-tab' | 'sudo-root-owner' | 'active-remote-ops'
 }
 
 export type RemoteOperationKind = 'copy' | 'move' | 'extract'
 export type OperationExecutionStrategy = 'force' | 'skip' | 'update'
 export type PasteStrategy = 'force' | 'skip'
-export type OperationStrategy = OperationExecutionStrategy | 'confirm'
 
 export interface OperationExecutionRequest {
   requestId: string
@@ -44,54 +113,15 @@ export interface OperationExecutionRequest {
   wrapInDirectory?: boolean
 }
 
-export type OperationExecutionResult = {
-  status: 'completed' | 'cancelled'
-  requestId: string
-  operation: RemoteOperationKind
-  command: string
+export type OperationExecutionResult =
+  | { status: 'completed'; requestId: string; operation: RemoteOperationKind; skippedItems: number }
+  | { status: 'completed-with-errors'; requestId: string; operation: RemoteOperationKind; skippedItems: number; failures: FileTaskFailure[] }
+  | { status: 'cancelled'; requestId: string; operation: RemoteOperationKind; cancelUncertain: boolean }
+
+export interface TransferEnqueueResult {
+  started: boolean
+  taskIds: string[]
 }
-
-export type UploadSourceMode = 'files' | 'folder' | 'drop'
-
-export interface UploadSelectionRequest {
-  requestId: string
-  sessionId: string
-  remoteDirectory: string
-  mode: UploadSourceMode
-  entries?: DroppedUploadEntry[]
-  strategy: OperationStrategy
-}
-
-export interface UploadSelectionItem {
-  name: string
-  type: 'file' | 'directory'
-  size: number
-}
-
-export interface UploadSelection {
-  selectionId: string
-  requestId: string
-  sessionId: string
-  profileId: string
-  remoteDirectory: string
-  remoteRoot: string
-  name: MessageValue
-  strategy: OperationStrategy
-  items: UploadSelectionItem[]
-  failures: TransferFailure[]
-  conflicts: string[]
-}
-
-export interface UploadExecutionRequest {
-  selectionId: string
-  strategy: OperationExecutionStrategy
-}
-
-export type TransferResult =
-  | { status: 'completed' }
-  | { status: 'completed-with-errors'; failures: TransferFailure[] }
-  | { status: 'not-started' }
-  | { status: 'cancelled' }
 
 export type DroppedUploadEntry =
   | { relativePath: string; type: 'directory' }

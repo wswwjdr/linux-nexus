@@ -30,7 +30,7 @@ interface UseFileMenuActionsOptions {
   setSearchOpen: (sessionId: string, open: boolean) => void
   workspaceActionsRef: { current: Map<string, SessionFileWorkspaceActions> }
   scriptExecution: Pick<ScriptExecution, 'runScript' | 'requestScriptCommandEdit'>
-  transfers: Pick<TransferOperations, 'download' | 'uploadFiles'>
+  transfers: Pick<TransferOperations, 'download' | 'uploadFiles' | 'uploadFolder'>
   remoteOperations: Pick<RemoteOperations,
     'copyRemoteSelection' | 'cutRemoteSelection' | 'pasteRemoteEntries' | 'requestRemoteEntriesDeletion' | 'requestRemoteEntryRename' | 'setCreateDirectoryDialog' | 'extractRemoteArchive'>
   addAssistantReferences: (sessionId: string, references: AssistantFileReference[]) => boolean
@@ -180,8 +180,11 @@ export function useFileMenuActions({
       case 'create-directory':
         remoteOperations.setCreateDirectoryDialog({ name: '' })
         break
-      case 'upload':
-        transfers.uploadFiles(action.strategy)
+      case 'upload-files':
+        transfers.uploadFiles()
+        break
+      case 'upload-folder':
+        transfers.uploadFolder()
         break
       case 'open-location':
         if (context.kind === 'search-result') void locateSearchResult(context.result, sessionId)

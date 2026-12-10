@@ -1,5 +1,5 @@
 import { msg, type MessageValue } from '@shared/i18n/messages'
-import { useRef, useState, type Dispatch, type FormEvent, type MutableRefObject, type SetStateAction } from 'react'
+import { useMemo, useRef, useState, type Dispatch, type FormEvent, type MutableRefObject, type SetStateAction } from 'react'
 import type {
   OperationExecutionRequest,
   OperationExecutionStrategy,
@@ -11,17 +11,12 @@ import type {
 import type { BrowserContextMenu, SessionTab } from '@/app-types'
 import { errorMessage, getParentPath } from '@/app-utils'
 import { DependencyCancelledError, useFileDependencyAction } from '@/features/dependencies/DependencyProvider'
+import type { RemoteClipboardItem, RemoteClipboardState } from '@/features/files/FileClipboardBar'
 
-interface ActiveOperation {
-  requestId: string
-  sessionId: string
-  operation: RemoteOperationKind
-}
-
-interface RemoteClipboard {
+export interface RemoteClipboard {
   mode: 'copy' | 'cut'
   profile: Pick<ServerProfile, 'id' | 'host' | 'port' | 'username'>
-  sourcePaths: string[]
+  items: RemoteClipboardItem[]
 }
 
 interface RemoteEntryDeleteDialog {
@@ -70,25 +65,41 @@ export function useRemoteOperations({
   const [remoteEntryDeleteError, setRemoteEntryDeleteError] = useState<MessageValue | null>(null)
   const [remoteEntryDeleting, setRemoteEntryDeleting] = useState(false)
   const [remoteClipboard, setRemoteClipboard] = useState<RemoteClipboard | null>(null)
-  const [activeOperation, setActiveOperation] = useState<ActiveOperation | null>(null)
-  const activeOperationRef = useRef<ActiveOperation | null>(null)
   const withDependencies = useFileDependencyAction()
-  const dependencyWait = useRef<AbortController | null>(null)
+  const dependencyWaits = useRef(new Map<string, AbortController>())
   const [createDirectoryDialog, setCreateDirectoryDialog] = useState<{ name: string } | null>(null)
   const [creatingDirectory, setCreatingDirectory] = useState(false)
   const [renameEntryDialog, setRenameEntryDialog] = useState<RemoteEntryRenameDialogState | null>(null)
   const [archiveDestinationDialog, setArchiveDestinationDialog] = useState<ArchiveDestinationDialogState | null>(null)
 
   const clipboardMatchesProfile = Boolean(remoteClipboard && connectedProfile
+    && remoteClipboard.items.length > 0
     && remoteClipboard.profile.id === connectedProfile.id
     && remoteClipboard.profile.host === connectedProfile.host
     && remoteClipboard.profile.port === connectedProfile.port
     && remoteClipboard.profile.username === connectedProfile.username)
+
+  const activeClipboard: RemoteClipboardState | null = useMemo(
+    () => clipboardMatchesProfile && remoteClipboard
+      ? { mode: remoteClipboard.mode, items: remoteClipboard.items }
+      : null,
+    [clipboardMatchesProfile, remoteClipboard],
+  )
+
+  const cutPaths: ReadonlySet<string> = useMemo(() => {
+    if (!activeClipboard || activeClipboard.mode !== 'cut') return new Set<string>()
+    return new Set(activeClipboard.items.map((item) => item.path))
+  }, [activeClipboard])
+
   const canPasteRemote = Boolean(clipboardMatchesProfile && activeSession?.kind === 'files'
-    && activeSession.status === 'connected' && !activeOperation)
+    && activeSession.status === 'connected')
 
   const setRemoteSelectionClipboard = (selectedEntries: RemoteEntry[], mode: RemoteClipboard['mode']) => {
-    if (!connectedProfile || !connectedSessionId || selectedEntries.length === 0) return
+    if (!connectedProfile || !connectedSessionId) return
+    const items: RemoteClipboardItem[] = selectedEntries
+      .filter((entry): entry is RemoteEntry & { type: 'file' | 'directory' } => entry.type === 'file' || entry.type === 'directory')
+      .map((entry) => ({ path: entry.path, name: entry.name, type: entry.type }))
+    if (items.length === 0) return
     setRemoteClipboard({
       mode,
       profile: {
@@ -97,14 +108,23 @@ export function useRemoteOperations({
         port: connectedProfile.port,
         username: connectedProfile.username,
       },
-      sourcePaths: selectedEntries.map((entry) => entry.path),
+      items,
     })
     setBrowserContextMenu(null)
-    showToast('info', msg('files.itemsSelectedForPasteInTheDestinationDirectory', { "count": selectedEntries.length, "value2": mode === 'copy' ? msg('common.copy') : msg('common.move') }))
   }
 
   const copyRemoteSelection = (selectedEntries: RemoteEntry[]) => setRemoteSelectionClipboard(selectedEntries, 'copy')
   const cutRemoteSelection = (selectedEntries: RemoteEntry[]) => setRemoteSelectionClipboard(selectedEntries, 'cut')
+
+  const removeClipboardItem = (path: string) => {
+    setRemoteClipboard((current) => {
+      if (!current) return null
+      const remaining = current.items.filter((item) => item.path !== path)
+      return remaining.length > 0 ? { ...current, items: remaining } : null
+    })
+  }
+
+  const clearRemoteClipboard = () => setRemoteClipboard(null)
 
   const submitCreateDirectory = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -163,7 +183,15 @@ export function useRemoteOperations({
       }))
     }
     setRemoteClipboard((current) => current?.profile.id === profileId
-      ? { ...current, sourcePaths: current.sourcePaths.map(remapPath) } : current)
+      ? {
+          ...current,
+          items: current.items.map((item) => ({
+            ...item,
+            path: remapPath(item.path),
+            name: item.path === entry.path ? name : item.name,
+          })),
+        }
+      : current)
     setRenameEntryDialog(null)
     showToast('info', msg('files.renamed'))
 
@@ -200,7 +228,7 @@ export function useRemoteOperations({
     strategy: OperationExecutionStrategy,
   ) => {
     const session = activeSession
-    if (!session || session.kind !== 'files' || session.status !== 'connected' || activeOperationRef.current) return
+    if (!session || session.kind !== 'files' || session.status !== 'connected') return
     setBrowserContextMenu(null)
     if (target === 'choose-directory') {
       setArchiveDestinationDialog({ sessionId: session.id, entry, directory: activeDirectory, strategy })
@@ -249,14 +277,22 @@ export function useRemoteOperations({
       setRemoteEntryDeleting(false)
     }
 
-    {
-      const deletedPaths = new Set(entries.map((entry) => entry.path))
-      updateSession(sessionId, (session) => ({
-        ...session,
-        entries: session.entries.filter((item) => !deletedPaths.has(item.path)),
-      }))
-      await loadDirectory(sessionId, directory)
+    const deletedPaths = new Set(entries.map((entry) => entry.path))
+    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
+    if (session) {
+      setRemoteClipboard((current) => {
+        if (!current || current.profile.id !== session.profileId) return current
+        const remaining = current.items.filter((item) => !deletedPaths.has(item.path)
+          && !entries.some((deleted) => deleted.type === 'directory' && item.path.startsWith(deleted.path + '/')))
+        return remaining.length > 0 ? { ...current, items: remaining } : null
+      })
     }
+
+    updateSession(sessionId, (current) => ({
+      ...current,
+      entries: current.entries.filter((item) => !deletedPaths.has(item.path)),
+    }))
+    await loadDirectory(sessionId, directory)
 
     setRemoteEntryDeleteDialog(null)
     setRemoteEntryDeleteError(null)
@@ -264,12 +300,7 @@ export function useRemoteOperations({
   }
 
   /**
-   * Runs the chosen file operation and retries an extraction if dependency setup succeeds.
-   * @param operation Operation selected in the file manager.
-   * @param sourcePaths Source paths for copy and move.
-   * @param targetDirectory Selected destination.
-   * @param strategy Existing destination handling.
-   * @param extra Optional archive settings and originating session identifier.
+   * Queues and runs a remote file operation in the server task queue, refreshing affected tabs when finished.
    */
   const startRemoteOperation = async (
     operation: RemoteOperationKind,
@@ -280,9 +311,16 @@ export function useRemoteOperations({
   ) => {
     const sessionId = extra?.sessionId ?? activeSession?.id
     const session = sessionId ? sessionsRef.current.find((candidate) => candidate.id === sessionId) : null
-    if (!session || session.kind !== 'files' || session.status !== 'connected'
-      || activeOperationRef.current) return
+    if (!session || session.kind !== 'files' || session.status !== 'connected') return
     setBrowserContextMenu(null)
+
+    if (operation !== 'extract') {
+      if (sourcePaths.some((sourcePath) => targetDirectory === sourcePath || targetDirectory.startsWith(sourcePath + '/'))) {
+        showToast('error', msg('errors.cannotCopyOrMoveAFolderIntoItselfOrA'))
+        return
+      }
+    }
+
     const request: OperationExecutionRequest = {
       requestId: window.crypto.randomUUID(),
       sessionId: session.id,
@@ -292,28 +330,28 @@ export function useRemoteOperations({
       strategy,
       ...(extra?.archivePath ? { archivePath: extra.archivePath, wrapInDirectory: extra.wrapInDirectory } : {}),
     }
-    const running = { requestId: request.requestId, sessionId: session.id, operation }
     const controller = new AbortController()
-    dependencyWait.current = controller
-    activeOperationRef.current = running
-    setActiveOperation(running)
+    dependencyWaits.current.set(request.requestId, controller)
     const clipboardAtStart = remoteClipboard
-    const label = operation === 'copy' ? msg('common.copy') : operation === 'move' ? msg('common.move') : msg('common.extract')
+
     try {
-      const result = await withDependencies(() => window.remoteFiles.executeOperation(request), session.id, request.archivePath ?? targetDirectory, controller.signal)
-      showToast('info', result.status === 'cancelled' ? msg('files.cancelledCompletedChangesWillNotBeRolledBackRemoteProcess', { "label": label }) : msg('files.completed', { "label": label }))
-      if (result.status === 'completed' && operation === 'move' && strategy === 'force') {
+      const result = await withDependencies(
+        () => window.remoteFiles.executeOperation(request),
+        session.id,
+        request.archivePath ?? targetDirectory,
+        controller.signal,
+      )
+      if (result.status === 'completed' && result.skippedItems === 0 && operation === 'move' && strategy === 'force') {
         setRemoteClipboard((current) => current === clipboardAtStart && current?.mode === 'cut'
           && current.profile.id === session.profileId
-          && current.sourcePaths.length === request.sourcePaths.length
-          && current.sourcePaths.every((path, index) => path === request.sourcePaths[index]) ? null : current)
+          && current.items.length === request.sourcePaths.length
+          && current.items.every((item, index) => item.path === request.sourcePaths[index]) ? null : current)
       }
     } catch (error) {
-      if (!(error instanceof DependencyCancelledError)) showToast('error', msg('files.failed', { "label": label, "value2": errorMessage(error) }))
+      if (error instanceof DependencyCancelledError) return
+      // Execution errors inside a queued task are displayed in the Task Center; pre-task validation errors surface here if needed.
     } finally {
-      dependencyWait.current = null
-      activeOperationRef.current = null
-      setActiveOperation(null)
+      dependencyWaits.current.delete(request.requestId)
       const affectedDirectories = new Set([
         ...request.sourcePaths.map(getParentPath),
         request.targetDirectory,
@@ -337,21 +375,14 @@ export function useRemoteOperations({
   const pasteRemoteEntries = (targetDirectory: string, strategy: PasteStrategy = 'force') => {
     if (!remoteClipboard || !canPasteRemote) return
     const operation = remoteClipboard.mode === 'cut' ? 'move' : 'copy'
-    void startRemoteOperation(operation, remoteClipboard.sourcePaths, targetDirectory, strategy)
-  }
-
-  /** Cancels the active server operation or its dependency confirmation. */
-  const cancelActiveOperation = () => {
-    if (activeOperationRef.current) {
-      dependencyWait.current?.abort()
-      void window.remoteFiles.cancelOperation(activeOperationRef.current.requestId).catch((error) => showToast('error', msg('files.couldNotCancelOperation', { "value1": errorMessage(error) })))
-    }
+    void startRemoteOperation(operation, remoteClipboard.items.map((item) => item.path), targetDirectory, strategy)
   }
 
   return {
-    activeOperation,
     canPasteRemote,
     remoteClipboard,
+    activeClipboard,
+    cutPaths,
     remoteEntryDeleteDialog,
     remoteEntryDeleteError,
     remoteEntryDeleting,
@@ -373,8 +404,9 @@ export function useRemoteOperations({
     confirmRemoteEntryDeletion,
     copyRemoteSelection,
     cutRemoteSelection,
+    removeClipboardItem,
+    clearRemoteClipboard,
     beginRemoteMove,
     pasteRemoteEntries,
-    cancelActiveOperation,
   }
 }

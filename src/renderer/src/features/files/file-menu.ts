@@ -20,6 +20,7 @@ export type FileMenuIcon =
   | 'file-text'
   | 'folder-open'
   | 'folder-plus'
+  | 'folder-up'
   | 'info'
   | 'pencil'
   | 'play'
@@ -47,7 +48,8 @@ export type FileMenuAction =
   | { type: 'sort-column'; column: SortColumn }
   | { type: 'sort-direction'; direction: SortDirection }
   | { type: 'create-directory' }
-  | { type: 'upload'; strategy: PasteStrategy }
+  | { type: 'upload-files' }
+  | { type: 'upload-folder' }
   | { type: 'open-location' }
   | { type: 'properties' }
 
@@ -129,22 +131,6 @@ function pasteStrategyMenu(disabled: boolean, targetsCurrentDirectory: boolean):
         description,
         shortcut: targetsCurrentDirectory && strategy === 'force' ? fileShortcuts.paste : undefined,
       },
-    )),
-  }
-}
-
-function uploadStrategyMenu(): FileMenuNode {
-  return {
-    kind: 'submenu',
-    id: 'upload-strategy',
-    label: tr('transfers.upload'),
-    icon: 'upload',
-    children: overwriteAndSkipStrategies.map(({ strategy, label, description }) => action(
-      'upload-' + strategy,
-      label,
-      undefined,
-      { type: 'upload', strategy },
-      { description },
     )),
   }
 }
@@ -359,7 +345,8 @@ const directoryBackgroundStrategy: FileContextMenuStrategy = {
       action('copy-path', tr('files.copyPath'), 'copy', { type: 'copy-path' }),
       pasteStrategyMenu(!context.canPaste, true),
       action('create-directory', tr('common.newFolder'), 'folder-plus', { type: 'create-directory' }),
-      uploadStrategyMenu(),
+      action('upload-files', tr('common.uploadFiles'), 'upload', { type: 'upload-files' }),
+      action('upload-folder', tr('common.uploadFolder'), 'folder-up', { type: 'upload-folder' }),
     ]
   },
 }

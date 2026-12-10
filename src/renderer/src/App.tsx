@@ -17,13 +17,14 @@ import DialogLayer from './components/DialogLayer'
 import ConfirmationDialog from './components/ConfirmationDialog'
 import { DependencyProvider } from './features/dependencies/DependencyProvider'
 import FileRootPasswordDialog from './components/dialogs/FileRootPasswordDialog'
-import UploadConfirmDialog from './components/UploadConfirmDialog'
 import { RemoteArchiveDialogs } from './components/RemoteArchiveDialogs'
 import RemoteEntryRenameDialog from './components/RemoteEntryRenameDialog'
 import RemoteEntryPropertiesDialog from './components/RemoteEntryPropertiesDialog'
 import SessionChooser from './components/SessionChooser'
 import ShortcutGuideDialog from './components/ShortcutGuideDialog'
 import PerformanceMonitor from './components/PerformanceMonitor'
+import FileTaskCenterButton from './components/FileTaskCenterButton'
+import { useFileTasks } from './hooks/useFileTasks'
 import { useTransfers } from './hooks/useTransfers'
 import { useToasts } from './hooks/useToasts'
 import { useProfileManagement } from './hooks/useProfileManagement'
@@ -378,31 +379,30 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
   })
   const hasLocalEditConflict = localEdits.some(edit => edit.conflict)
 
+  const fileTasks = useFileTasks({
+    activeProfileId: connectedProfileId,
+    showToast,
+  })
+
   const {
-    transfers,
-    uploadSelection,
-    cancelUploadSelection,
-    confirmUploadSelection,
-    cancelTransfer: cancelTransferJob,
     uploadFiles,
     uploadFolder,
     uploadDroppedEntries,
     download,
-    dismissTransfer,
   } = useTransfers({
-    activeSessionId,
     sessionIds,
     sessionId: connectedSessionId,
     currentPath,
-    profileName: connectedProfile?.name ?? '',
+    sessionsRef,
     loadDirectory,
     showToast,
   })
 
   const {
-    activeOperation,
     archiveDestinationDialog,
     canPasteRemote,
+    activeClipboard,
+    cutPaths,
     remoteEntryDeleteDialog,
     remoteEntryDeleteError,
     remoteEntryDeleting,
@@ -419,9 +419,10 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     confirmRemoteEntryDeletion,
     copyRemoteSelection,
     cutRemoteSelection,
+    removeClipboardItem,
+    clearRemoteClipboard,
     beginRemoteMove,
     pasteRemoteEntries,
-    cancelActiveOperation,
     extractRemoteArchive,
     beginArchiveExtractionAt,
     createArchiveDestinationDirectory,
@@ -452,7 +453,6 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     if (renameEntryDialog?.sessionId === sessionId) cancelRemoteEntryRename()
     if (remoteEntryDeleteDialog?.sessionId === sessionId) cancelRemoteEntryDeletion()
     if (archiveDestinationDialog?.sessionId === sessionId) setArchiveDestinationDialog(null)
-    if (uploadSelection?.sessionId === sessionId) cancelUploadSelection()
     if (identity === 'login' && session.currentPath !== '/') {
       if (await loadDirectory(sessionId, session.currentPath, { quiet: true })) return
       if (await loadDirectory(sessionId, '/')) patchSession(sessionId, { history: ['/'], historyIndex: 0 })
@@ -515,6 +515,9 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     handleSessionTabContextMenuKeyDown,
     reconnectSession,
     closeSession,
+    closeSessionConfirmation,
+    confirmCloseSession,
+    cancelCloseSession,
     activateSession,
     goHome,
     navigateSession,
@@ -587,7 +590,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     setSearchOpen,
     workspaceActionsRef,
     scriptExecution: { runScript, requestScriptCommandEdit },
-    transfers: { download, uploadFiles },
+    transfers: { download, uploadFiles, uploadFolder },
     remoteOperations: {
       copyRemoteSelection,
       cutRemoteSelection,
@@ -611,7 +614,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
   const modalOpen = Boolean(
     profileDialog || profileDeleteDialog || createDirectoryDialog || renameEntryDialog || entryProperties || settingsForm
       || pendingHostKey || commandAliases.pendingHostKey || commandAliases.overwriteConfirmation
-      || commandAliases.deleteConfirmation || remoteEntryDeleteDialog || uploadSelection
+      || commandAliases.deleteConfirmation || remoteEntryDeleteDialog || closeSessionConfirmation
       || archiveDestinationDialog || rootRequest?.phase === 'password' || rootRequest?.phase === 'verifying'
       || (activeSessionId && workspaceBlockingSessionIds.has(activeSessionId))
       || sessionChooserOpen || shortcutGuideOpen || localEditsOpen,
@@ -747,14 +750,23 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
               </button>
             )}
             {connectedProfileId && (
-              <PerformanceMonitor
-                state={performanceMonitorState}
-                thresholds={performanceThresholds}
-                open={performancePanelOpen}
-                onOpenChange={setPerformancePanelOpen}
-                onEnabledChange={setPerformanceEnabled}
-                onRefresh={refreshPerformance}
-              />
+              <>
+                <FileTaskCenterButton
+                  tasks={fileTasks.serverTasks}
+                  overallPercent={fileTasks.overallPercent}
+                  totalBytesPerSecond={fileTasks.totalBytesPerSecond}
+                  open={fileTasks.panelOpen}
+                  onToggle={fileTasks.togglePanel}
+                />
+                <PerformanceMonitor
+                  state={performanceMonitorState}
+                  thresholds={performanceThresholds}
+                  open={performancePanelOpen}
+                  onOpenChange={setPerformancePanelOpen}
+                  onEnabledChange={setPerformanceEnabled}
+                  onRefresh={refreshPerformance}
+                />
+              </>
             )}
             {activeSession?.kind === 'files' && connectedSessionId ? (
               <>
@@ -763,7 +775,9 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
                 ) : (
                   <button
                     className={'text-button' + (activeSession.fileIdentity === 'sudo-root' ? ' file-root-identity' : '')}
-                    disabled={rootRequest !== null && !(rootRequest.phase === 'entering' && rootRequest.sessionId === connectedSessionId)}
+                    disabled={(rootRequest !== null && !(rootRequest.phase === 'entering' && rootRequest.sessionId === connectedSessionId))
+                      || (fileTasks.hasActiveTransfers && !(rootRequest?.phase === 'entering' && rootRequest.sessionId === connectedSessionId))}
+                    title={fileTasks.hasActiveTransfers ? tr('tasks.cannotSwitchIdentityTooltip') : undefined}
                     onClick={() => {
                       if (rootRequest?.phase === 'entering') {
                         void window.remoteFiles.cancelFileRootEntry(connectedSessionId).catch((error) => showToast('error', errorMessage(error)))
@@ -827,7 +841,9 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             breadcrumbs,
             sort,
             sortedEntries,
-            operationActive: activeOperation !== null,
+            clipboard: activeClipboard,
+            canPasteRemote,
+            cutPaths,
             highlightedPath,
             sessionContextMenu,
             browserContextMenu,
@@ -837,7 +853,10 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             scriptExecutionDialogs,
             fileTypeExtensions,
             sshCopyOnSelect: preferences.settings.general.sshCopyOnSelect,
-            transfers,
+            fileTasks: fileTasks.serverTasks,
+            taskPanelOpen: fileTasks.panelOpen,
+            expandedFolderIds: fileTasks.expandedFolderIds,
+            childrenByTaskId: fileTasks.childrenByTaskId,
           }}
           actions={{
             sessions: {
@@ -854,6 +873,9 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
               requestRemoteEntriesDeletion,
               beginRemoteMove,
               extractRemoteArchive,
+              pasteCurrentDirectory: (strategy) => pasteRemoteEntries(currentPath, strategy),
+              removeClipboardItem,
+              clearRemoteClipboard,
             },
             browser: {
               onOpenFile: (entry) => workspaceActionsRef.current.get(activeSession!.id)!.openFile(entry),
@@ -892,8 +914,16 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             },
             loadDirectory,
             setSessionChooserOpen,
-            onCancelTransfer: cancelTransferJob,
-            onDismissTransfer: dismissTransfer,
+            onMinimizeTaskPanel: () => fileTasks.setPanelOpen(false),
+            onCancelTask: fileTasks.cancelTask,
+            onCancelTaskChild: fileTasks.cancelChild,
+            onCancelAllTasks: fileTasks.cancelAllTasks,
+            onRetryTask: fileTasks.retryTask,
+            onRetryTaskChild: fileTasks.retryChild,
+            onRetryFailedTasks: fileTasks.retryFailedTasks,
+            onToggleFolderChildren: fileTasks.toggleFolderChildren,
+            onDismissTask: fileTasks.dismissTask,
+            onClearFinishedTasks: fileTasks.clearFinishedTasks,
             onCloseBrowserContextMenu: () => setBrowserContextMenu(null),
             patchSession,
             toggleSort,
@@ -907,10 +937,6 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
       <GlobalToast
         notices={notices}
         onDismiss={dismissToast}
-        progress={activeOperation ? {
-          message: msg('common.message', { "value1": activeOperation.operation === 'copy' ? msg('common.copy') : activeOperation.operation === 'move' ? msg('common.move') : msg('common.extract') }),
-          onCancel: cancelActiveOperation,
-        } : null}
       />
 
       {shortcutGuideOpen && <ShortcutGuideDialog onClose={closeShortcutGuide} />}
@@ -1021,11 +1047,24 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
         />
       )}
 
-      {uploadSelection && <UploadConfirmDialog
-        selection={uploadSelection}
-        onConfirm={() => confirmUploadSelection('force')}
-        onCancel={cancelUploadSelection}
-      />}
+      {closeSessionConfirmation && (
+        <ConfirmationDialog
+          title={tr('tasks.closeTabActiveTasksTitle')}
+          details={closeSessionConfirmation.profileName
+            ? [{ label: tr('settings.server'), value: closeSessionConfirmation.profileName }]
+            : []}
+          description={closeSessionConfirmation.guard.reason === 'sudo-root-owner'
+            ? tr('tasks.closeTabSudoOwnerDetail', { count: closeSessionConfirmation.guard.activeTransferCount })
+            : closeSessionConfirmation.guard.reason === 'active-remote-ops'
+              ? tr('tasks.closeTabRemoteOpsDetail', { count: closeSessionConfirmation.guard.activeRemoteOpCount })
+              : tr('tasks.closeTabLastServerDetail', { count: closeSessionConfirmation.guard.activeTransferCount })}
+          tone="danger"
+          cancelLabel={tr('tasks.keepTransfers')}
+          confirmLabel={tr('tasks.cancelAndCloseTab')}
+          onConfirm={confirmCloseSession}
+          onCancel={cancelCloseSession}
+        />
+      )}
 
       <RemoteArchiveDialogs
         destination={archiveDestinationDialog}

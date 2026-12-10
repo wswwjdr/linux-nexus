@@ -24,15 +24,7 @@ export interface TransferItem {
   remotePath?: string
 }
 
-export interface ActiveTransfer {
-  sessionId: string
-  profileId: string
-  controller: AbortController
-  settled: Promise<void>
-}
-
 export const sessions = new Map<string, ActiveSession>()
-export const activeTransfers = new Map<string, ActiveTransfer>()
 
 let mainWindow: BrowserWindow | null = null
 

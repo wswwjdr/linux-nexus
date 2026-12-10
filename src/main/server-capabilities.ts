@@ -5,7 +5,7 @@ import { executeRemoteCommand, RemoteCommandError, runRemoteCommand, type Remote
 import { rangeReadOptions } from './remote-byte-reader.ts'
 
 const coreutils = ['cat', 'cp', 'mv', 'rm', 'mkdir', 'rmdir', 'sha256sum', 'mktemp',
-  'stat', 'touch', 'readlink', 'du', 'base64', 'dirname', 'basename'] as const
+  'stat', 'touch', 'chmod', 'readlink', 'du', 'base64', 'dirname', 'basename'] as const
 
 const probes = {
   bash: "bash --noprofile --norc -c 'set -euo pipefail; values=(ok); [[ ${values[0]} == ok ]]'",
@@ -47,8 +47,8 @@ export const fileCapabilities = {
   rename: ['mv'],
   'resolve-link': ['readlink'],
   delete: ['rm'],
-  copy: ['cp', 'mkdir'],
-  move: ['mv'],
+  copy: ['cp', 'mv', 'rm', 'mkdir', 'mktemp', 'chmod', 'touch'],
+  move: ['mv', 'cp', 'rm', 'rmdir', 'mkdir', 'stat', 'mktemp', 'chmod', 'touch'],
 } as const satisfies Record<string, readonly Capability[]>
 export type FileCapabilityPurpose = keyof typeof fileCapabilities
 export const archiveCapabilities: Record<RemoteArchiveFormat, readonly Capability[]> = {

@@ -10,7 +10,7 @@ export interface PackageManagerStrategy {
 const packageNames = {
   bash: 'bash', cat: 'coreutils', cp: 'coreutils', mv: 'coreutils', rm: 'coreutils', mkdir: 'coreutils',
   rmdir: 'coreutils', sha256sum: 'coreutils', dd: 'coreutils', head: 'coreutils',
-  mktemp: 'coreutils', stat: 'coreutils', touch: 'coreutils', readlink: 'coreutils',
+  mktemp: 'coreutils', stat: 'coreutils', touch: 'coreutils', chmod: 'coreutils', readlink: 'coreutils',
   du: 'coreutils', base64: 'coreutils', dirname: 'coreutils', basename: 'coreutils',
   find: 'findutils', grep: 'grep', tar: 'tar', awk: 'gawk', sed: 'sed',
   getfacl: 'acl', getfattr: 'attr', unzip: 'unzip', gzip: 'gzip', bzip2: 'bzip2', xz: 'xz', zstd: 'zstd',

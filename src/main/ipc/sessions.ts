@@ -1,7 +1,7 @@
 import { msg, LocalizedError } from '../../shared/i18n/messages'
 import { ipcMain } from './trusted-ipc'
 import type { SessionKind } from '@shared/types'
-import { connectProfile, resizeTerminal, stopSession, writeTerminal } from '../connections'
+import { checkSessionCloseGuard, connectProfile, resizeTerminal, stopSession, writeTerminal } from '../connections'
 import { sessions } from '../runtime'
 import { cancelDependencies, installDependencies, recheckDependencies, skipArchivePreparation } from '../dependency-plans'
 
@@ -18,6 +18,10 @@ export function registerSessionsIpc(): void {
     }
     if (sessions.has(sessionId)) throw new LocalizedError(msg('errors.sessionIdIsAlreadyInUse'))
     return connectProfile(sessionId, profileId, kind, cols, rows, startPath, rootSourceSessionId)
+  })
+  ipcMain.handle('connection:close-guard', (_event, sessionId: unknown) => {
+    if (typeof sessionId !== 'string' || !sessionId) throw new LocalizedError(msg('errors.invalidSessionConnectionParameters'))
+    return checkSessionCloseGuard(sessionId)
   })
   ipcMain.handle('connection:disconnect', (_event, sessionId: string) => stopSession(sessionId))
   ipcMain.handle('dependencies:install', (_event, id: unknown, password: unknown) => installDependencies(id, password))

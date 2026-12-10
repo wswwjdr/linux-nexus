@@ -2,24 +2,22 @@ import { msg, LocalizedError } from '../../shared/i18n/messages'
 import { lstat as localLstat, readdir as localReaddir } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import type { TransferFailure, TransferResult } from '@shared/types'
-import { activeTransfers, messageFromError, sessions, type TransferItem } from '../runtime'
-import { collectRemoteTree as collectRemoteTreeEntries } from '../remote-fs'
-import type { Client } from 'ssh2'
-import type { TransferProgressReporter } from './progress'
-import { waitWithSignal } from '../stream-utils'
-
-const transferQueues = new Map<string, Promise<void>>()
-
-export interface TransferFileTask {
-  path: string
-  size: number
-  transfer: (onProgress: (bytes: number) => void) => Promise<void>
-}
+import type { FileTaskFailure } from '@shared/types'
+import { messageFromError, type TransferItem } from '../runtime'
+import { collectRemoteTree as collectRemoteTreeEntries, normalizedRemotePath } from '../remote-fs'
+import type { RemoteCommandTarget } from '../ssh-commands'
 
 export interface CollectedTransferTree {
   items: TransferItem[]
-  failures: TransferFailure[]
+  failures: FileTaskFailure[]
+}
+
+export function remotePathLockKey(profileId: string, remotePath: string): string {
+  return `remote:${profileId}:${normalizedRemotePath(remotePath)}`
+}
+
+export function localPathLockKey(localPath: string): string {
+  return `local:${resolve(localPath).toLowerCase()}`
 }
 
 export function findPathCollisions(items: TransferItem[], pathKey: (item: TransferItem) => string): TransferItem[][] {
@@ -33,46 +31,7 @@ export function findPathCollisions(items: TransferItem[], pathKey: (item: Transf
   return [...groups.values()].filter((group) => group.length > 1)
 }
 
-function isAbortError(error: unknown): boolean {
-  if (error instanceof Error) return error.name === 'AbortError' || (error as NodeJS.ErrnoException).code === 'ABORT_ERR'
-  if (typeof error !== 'object' || error === null) return false
-  return ('name' in error && error.name === 'AbortError') || ('code' in error && error.code === 'ABORT_ERR')
-}
-
-export async function runTransferTasks(
-  tasks: TransferFileTask[],
-  concurrency: number,
-  signal: AbortSignal,
-  progress: TransferProgressReporter,
-): Promise<TransferFailure[]> {
-  const failures: TransferFailure[] = []
-  const workerCount = Math.min(concurrency, tasks.length)
-  let nextTask = 0
-
-  await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (!signal.aborted) {
-      const task = tasks[nextTask++]
-      if (!task) return
-      progress.fileStarted(task.path, task.size)
-      try {
-        await task.transfer((bytes) => progress.fileAdvanced(task.path, bytes))
-        progress.fileFinished(task.path, true)
-      } catch (error) {
-        if (signal.aborted) {
-          progress.fileCancelled(task.path)
-          return
-        }
-        progress.fileFinished(task.path, false)
-        failures.push({ path: task.path, message: messageFromError(error) })
-      }
-    }
-  }))
-
-  signal.throwIfAborted()
-  return failures
-}
-
-export async function collectRemoteTree(client: Client, remoteRoot: string, signal: AbortSignal): Promise<CollectedTransferTree> {
+export async function collectRemoteTree(client: RemoteCommandTarget, remoteRoot: string, signal: AbortSignal): Promise<CollectedTransferTree> {
   try {
     const entries = await collectRemoteTreeEntries(client, remoteRoot, signal)
     const items = entries.filter((entry) => entry.type === 'file' || entry.type === 'directory')
@@ -94,9 +53,15 @@ export async function collectRemoteTree(client: Client, remoteRoot: string, sign
   }
 }
 
-export async function collectLocalTree(localRoot: string, signal: AbortSignal): Promise<CollectedTransferTree> {
+export async function collectLocalTree(
+  localRoot: string,
+  signal: AbortSignal,
+  onScanned?: (count: number) => void,
+): Promise<CollectedTransferTree> {
   const items: TransferItem[] = []
-  const failures: TransferFailure[] = []
+  const failures: FileTaskFailure[] = []
+  let scanned = 0
+
   const visit = async (localPath: string, relativePath: string) => {
     signal.throwIfAborted()
     let attrs: Awaited<ReturnType<typeof localLstat>>
@@ -105,14 +70,20 @@ export async function collectLocalTree(localRoot: string, signal: AbortSignal): 
     } catch (error) {
       if (signal.aborted) throw error
       failures.push({ path: localPath, message: messageFromError(error) })
+      scanned += 1
+      onScanned?.(scanned)
       return
     }
     if (attrs.isSymbolicLink()) {
       failures.push({ path: localPath, message: msg('errors.folderContainsSymbolicLinksAndCannotBeTransferred') })
+      scanned += 1
+      onScanned?.(scanned)
       return
     }
     if (attrs.isDirectory()) {
       items.push({ relativePath, type: 'directory', size: 0, modifiedAtMs: attrs.mtimeMs, localPath })
+      scanned += 1
+      if (scanned % 25 === 0) onScanned?.(scanned)
       let entries: Dirent[]
       try {
         entries = await localReaddir(localPath, { withFileTypes: true })
@@ -131,11 +102,17 @@ export async function collectLocalTree(localRoot: string, signal: AbortSignal): 
     }
     if (!attrs.isFile()) {
       failures.push({ path: localPath, message: msg('errors.folderContainsUnsupportedFileTypes') })
+      scanned += 1
+      onScanned?.(scanned)
       return
     }
     items.push({ relativePath, type: 'file', size: attrs.size, modifiedAtMs: attrs.mtimeMs, localPath })
+    scanned += 1
+    if (scanned % 25 === 0) onScanned?.(scanned)
   }
+
   await visit(localRoot, '')
+  onScanned?.(scanned)
   return { items, failures }
 }
 
@@ -146,62 +123,6 @@ export function assertWindowsPath(relativePath: string): void {
       throw new LocalizedError(msg('errors.windowsDoesNotSupportThisFilename', { "name": name }))
     }
   }
-}
-
-export async function withTransferLock(
-  profileId: string,
-  sessionId: string,
-  requestId: string,
-  operation: (signal: AbortSignal) => Promise<TransferResult>,
-  onQueued?: () => void,
-): Promise<TransferResult> {
-  if (activeTransfers.has(requestId)) throw new LocalizedError(msg('errors.duplicateTransferRequestId'))
-  const transfer = { profileId, sessionId, controller: new AbortController(), settled: Promise.resolve() }
-  const previous = transferQueues.get(profileId) ?? Promise.resolve()
-  const wasQueued = transferQueues.has(profileId)
-  let releaseTurn!: () => void
-  const turn = new Promise<void>((resolve) => { releaseTurn = resolve })
-  const queueTail = previous.then(() => turn)
-  transferQueues.set(profileId, queueTail)
-  activeTransfers.set(requestId, transfer)
-
-  if (wasQueued) onQueued?.()
-
-  const operationPromise = (async () => {
-    try {
-      await waitWithSignal(previous, transfer.controller.signal)
-      transfer.controller.signal.throwIfAborted()
-      return await operation(transfer.controller.signal)
-    } finally {
-      releaseTurn()
-      void queueTail.then(() => {
-        if (transferQueues.get(profileId) === queueTail) transferQueues.delete(profileId)
-      })
-    }
-  })()
-  transfer.settled = operationPromise.then(() => undefined, () => undefined)
-
-  try {
-    return await operationPromise
-  } catch (error) {
-    if (transfer.controller.signal.aborted && isAbortError(error)) return { status: 'cancelled' }
-    throw error
-  } finally {
-    activeTransfers.delete(requestId)
-  }
-}
-
-export function cancelTransfer(requestId: string): boolean {
-  const transfer = activeTransfers.get(requestId)
-  if (!transfer) return false
-  transfer.controller.abort()
-  return true
-}
-
-export function cancelTransfersForSession(sessionId: string) {
-  const transfers = [...activeTransfers.values()].filter((transfer) => transfer.sessionId === sessionId)
-  for (const transfer of transfers) transfer.controller.abort()
-  return transfers
 }
 
 export function localDestination(destinationRoot: string, relativePath: string): string {

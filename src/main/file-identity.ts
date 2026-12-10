@@ -6,8 +6,8 @@ import { executeRemoteCommand, executeSudoCommand, RemoteTerminationError, SudoA
 import { cancelNameSearchesForSession } from './name-search'
 import { cancelContentSearchesForSession } from './content-search'
 import { cancelScriptExecutionsForSession } from './script-execution-runtime'
-import { cancelRemoteOperationsForSession } from './remote-operations'
-import { cancelTransfersForSession } from './transfers'
+import { cancelRemoteTasksForSession, cancelSudoTransfersForSession, hasActiveTransfersForProfile } from './file-tasks'
+import type { TransferAuthContext } from './transfers/types'
 import { clearPreviewAssetsForSession } from './previews/preview-assets'
 import { waitWithSignal } from './stream-utils'
 import { openSudoTerminal, type RootTerminalResult } from './root-terminal'
@@ -64,6 +64,10 @@ export class FileCommandScope implements RemoteCommandExecutor {
     openSudoTerminal(client, pty, path, this.sudo!.password, AbortSignal.any([this.signal, signal]), done, historyToken)
   }
 
+  getSudoPassword(): Buffer | undefined {
+    return this.sudo?.password
+  }
+
   async revoke(): Promise<boolean> {
     this.sudo?.password?.fill(0)
     const pending = [...this.commands]
@@ -116,6 +120,68 @@ function connectedFileSession(sessionId: unknown): ActiveSession {
   return session
 }
 
+/** Returns a live transfer authentication context for an active file or terminal session. */
+export function resolveLiveTransferAuth(
+  profileId: string,
+  identity: FileIdentity,
+  preferredSessionId: string,
+): TransferAuthContext {
+  if (identity === 'sudo-root') {
+    const session = sessions.get(preferredSessionId)
+    const state = session && identities.get(session)
+    if (!session || session.kind !== 'files' || session.profileId !== profileId || state?.identity !== 'sudo-root' || state.transition) {
+      throw new LocalizedError(msg('errors.rootTransferSessionUnavailable'))
+    }
+    return {
+      profileId,
+      sessionId: session.sessionId,
+      identity: 'sudo-root',
+      hostFingerprint: session.hostFingerprint,
+      sudoPassword: state.commands.getSudoPassword(),
+      ...(session.hostFingerprint ? {} : { fallbackTarget: state.commands }),
+    }
+  }
+
+  const preferred = sessions.get(preferredSessionId)
+  const preferredState = preferred && identities.get(preferred)
+  if (preferred && preferred.profileId === profileId && (!preferredState || (!preferredState.transition && preferredState.identity !== 'sudo-root'))) {
+    return {
+      profileId,
+      sessionId: preferred.sessionId,
+      identity,
+      hostFingerprint: preferred.hostFingerprint,
+      ...(preferred.hostFingerprint ? {} : { fallbackTarget: preferred.kind === 'files' ? stateFor(preferred).commands : preferred.client }),
+    }
+  }
+
+  for (const candidate of sessions.values()) {
+    if (candidate.profileId !== profileId) continue
+    const candidateState = identities.get(candidate)
+    if (candidateState?.transition) continue
+    if (candidate.kind === 'files' && candidateState?.identity === 'sudo-root') continue
+    return {
+      profileId,
+      sessionId: candidate.sessionId,
+      identity,
+      hostFingerprint: candidate.hostFingerprint,
+      ...(candidate.hostFingerprint ? {} : { fallbackTarget: candidate.kind === 'files' ? stateFor(candidate).commands : candidate.client }),
+    }
+  }
+
+  // Fallback to any connected session of the same profile (e.g. only a sudo-root or terminal tab remains) for login-level SSH auth.
+  for (const candidate of sessions.values()) {
+    if (candidate.profileId !== profileId || !candidate.hostFingerprint) continue
+    return {
+      profileId,
+      sessionId: candidate.sessionId,
+      identity,
+      hostFingerprint: candidate.hostFingerprint,
+    }
+  }
+
+  throw new LocalizedError(msg('errors.fileSessionIsNotConnected'))
+}
+
 export function rootTerminalScope(sessionId: string, profileId: string): FileCommandScope {
   const session = sessions.get(sessionId)
   const state = session && identities.get(session)
@@ -145,6 +211,9 @@ export async function enterFileRoot(sessionId: unknown, value?: unknown): Promis
   }
   const state = stateFor(session)
   if (state.transition) throw new LocalizedError(msg('errors.switchingFileSessionIdentity'))
+  if (hasActiveTransfersForProfile(session.profileId)) {
+    throw new LocalizedError(msg('errors.cannotSwitchIdentityDuringActiveTransfers'))
+  }
   if (state.identity !== 'login') return { status: 'entered', identity: state.identity }
   const transition = new AbortController()
   state.transition = transition
@@ -196,6 +265,9 @@ export async function leaveFileRoot(sessionId: unknown, expired = false): Promis
   const session = connectedFileSession(sessionId)
   const state = stateFor(session)
   if (state.transition) throw new LocalizedError(msg('errors.switchingFileSessionIdentity'))
+  if (!expired && hasActiveTransfersForProfile(session.profileId)) {
+    throw new LocalizedError(msg('errors.cannotSwitchIdentityDuringActiveTransfers'))
+  }
   if (state.identity !== 'sudo-root') return { remoteStateUnknown: false }
   const transition = new AbortController()
   state.transition = transition
@@ -203,8 +275,8 @@ export async function leaveFileRoot(sessionId: unknown, expired = false): Promis
   cancelNameSearchesForSession(session.sessionId)
   cancelContentSearchesForSession(session.sessionId)
   cancelScriptExecutionsForSession(session.sessionId)
-  void cancelRemoteOperationsForSession(session.sessionId)
-  cancelTransfersForSession(session.sessionId)
+  void cancelRemoteTasksForSession(session.sessionId)
+  void cancelSudoTransfersForSession(session.profileId, session.sessionId)
   clearPreviewAssetsForSession(session.sessionId)
   const remoteStateUnknown = await stopped
   const result: FileRootExitResult = { remoteStateUnknown }

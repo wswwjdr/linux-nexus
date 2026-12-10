@@ -4,7 +4,6 @@ import { open, link, stat as localStat, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { commitRecord } from '../staged-write'
 import { createHash, randomUUID } from 'node:crypto'
-import type { OperationExecutionStrategy } from '@shared/types'
 import { runRemoteCommand, type RemoteCommandTarget } from '../ssh-commands'
 import { buildUploadCommand } from './upload-command'
 import { readRemoteBytes } from '../remote-byte-reader'
@@ -13,8 +12,7 @@ export const TRANSFER_CHUNK_SIZE = 256 * 1024
 
 type Direction = 'upload' | 'download'
 
-interface UploadOptions {
-  strategy: OperationExecutionStrategy
+export interface UploadOptions {
   modifiedAtMs: number
 }
 
@@ -28,7 +26,7 @@ export async function writeAll(file: Awaited<ReturnType<typeof open>>, chunk: Bu
   }
 }
 
-/** Streams a known-size file between the specified paths and reports progress under the command scope and cancellation signal. */
+/** Streams a known-size file between the specified paths and reports progress under the command target and cancellation signal. */
 export async function transferFileStream(
   direction: Direction,
   client: RemoteCommandTarget,
@@ -36,7 +34,7 @@ export async function transferFileStream(
   destinationPath: string,
   size: number,
   signal: AbortSignal,
-  onProgress: (bytes: number) => void,
+  onProgress?: (bytes: number) => void,
   uploadOptions?: UploadOptions,
 ): Promise<void> {
   signal.throwIfAborted()
@@ -62,12 +60,12 @@ export async function transferFileStream(
       yield commitRecord(hash.digest('hex'))
     }
     try {
-      await runRemoteCommand(client, buildUploadCommand(uploadOptions.strategy),
+      await runRemoteCommand(client, buildUploadCommand(),
         [destinationPath, String(uploadOptions.modifiedAtMs / 1000), String(size)], {
         signal, timeoutMs: 86_400_000,
         stdin: chunks(),
         collectStdout: false,
-        onStdin: (chunk) => { const bytes = Math.min(chunk.length, size - reported); reported += bytes; onProgress(bytes) },
+        onStdin: (chunk) => { const bytes = Math.min(chunk.length, size - reported); reported += bytes; onProgress?.(bytes) },
       })
     } finally {
       source.destroy()
@@ -82,7 +80,7 @@ export async function transferFileStream(
   try {
     await readRemoteBytes(client, sourcePath, {
       length: size, signal, timeoutMs: 86_400_000, error: msg('errors.serverFileChangedDuringDownload'),
-      onChunk: async chunk => { await writeAll(file, chunk); onProgress(chunk.length) },
+      onChunk: async chunk => { await writeAll(file, chunk); onProgress?.(chunk.length) },
     })
     await file.sync()
     await file.close()

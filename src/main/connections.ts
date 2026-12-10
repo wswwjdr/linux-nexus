@@ -4,16 +4,23 @@ import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { Client } from 'ssh2'
-import type { ConnectResult, RemoteEntry, SessionKind } from '@shared/types'
+import type { ConnectResult, RemoteEntry, SessionCloseGuard, SessionKind } from '@shared/types'
 import { shellQuoteIfNeeded } from '@shared/shell'
 import { cancelNameSearchesForSession, failNameSearchesForSession } from './name-search'
 import { cancelContentSearchesForSession, failContentSearchesForSession } from './content-search'
 import { cancelScriptExecutionsForSession, failScriptExecutionsForSession } from './script-execution-runtime'
-import { cancelTransfersForSession } from './transfers'
+import {
+  cancelAllTransfersAndPools,
+  cancelAllTransfersForProfile,
+  cancelRemoteTasksForSession,
+  cancelSudoTransfersForSession,
+  countActiveRemoteOpsForSession,
+  countActiveSudoTransfersForSession,
+  countActiveTransfersForProfile,
+} from './file-tasks'
 import { getMainWindow, sessions, type ActiveSession } from './runtime'
 import { archivePreparationKey, archivePreparationSeen, endpointKey, passwordFor, profileFromState, readState, saveArchivePreparation } from './state-store'
 import { clearPreviewAssetsForSession } from './previews'
-import { cancelRemoteOperationsForSession } from './remote-operations'
 import { registerPerformanceConnection, unregisterPerformanceConnection } from './performance-monitor'
 import { cancelClientTasks, runRemoteCommand } from './ssh-commands'
 import { filesSession, listRemoteDirectory } from './remote-fs'
@@ -34,6 +41,53 @@ function sendConnectionClosed(sessionId: string, profileId: string, message: Mes
   }
 }
 
+function hasOtherSessionForProfile(profileId: string, excludingSessionId?: string): boolean {
+  for (const [id, active] of sessions) {
+    if (active.profileId === profileId && id !== excludingSessionId) return true
+  }
+  for (const [id, pending] of pendingConnections) {
+    if (pending.profileId === profileId && id !== excludingSessionId) return true
+  }
+  return false
+}
+
+/** Reports whether closing `sessionId` would cancel active transfers or remote operations. */
+export function checkSessionCloseGuard(sessionId: string): SessionCloseGuard {
+  const activeSession = sessions.get(sessionId)
+  if (!activeSession) {
+    return { activeTransferCount: 0, activeRemoteOpCount: 0, requiresConfirmation: false }
+  }
+  const activeRemoteOpCount = countActiveRemoteOpsForSession(sessionId)
+  const otherSessionExists = hasOtherSessionForProfile(activeSession.profileId, sessionId)
+  const profileTransferCount = countActiveTransfersForProfile(activeSession.profileId)
+  if (!otherSessionExists && profileTransferCount > 0) {
+    return {
+      activeTransferCount: profileTransferCount,
+      activeRemoteOpCount,
+      requiresConfirmation: true,
+      reason: 'last-server-tab',
+    }
+  }
+  const sudoTransferCount = countActiveSudoTransfersForSession(activeSession.profileId, sessionId)
+  if (sudoTransferCount > 0) {
+    return {
+      activeTransferCount: sudoTransferCount,
+      activeRemoteOpCount,
+      requiresConfirmation: true,
+      reason: 'sudo-root-owner',
+    }
+  }
+  if (activeRemoteOpCount > 0) {
+    return {
+      activeTransferCount: 0,
+      activeRemoteOpCount,
+      requiresConfirmation: true,
+      reason: 'active-remote-ops',
+    }
+  }
+  return { activeTransferCount: 0, activeRemoteOpCount: 0, requiresConfirmation: false }
+}
+
 /**
  * Releases a failed connection and reports the reason to its workspace tab.
  * @param activeSession Exact connection that failed.
@@ -44,11 +98,14 @@ function failActiveSession(activeSession: ActiveSession, message: MessageValue):
   sessions.delete(activeSession.sessionId)
   unregisterPerformanceConnection(activeSession)
   void revokeFileIdentity(activeSession)
-  void cancelRemoteOperationsForSession(activeSession.sessionId)
+  void cancelRemoteTasksForSession(activeSession.sessionId)
+  void cancelSudoTransfersForSession(activeSession.profileId, activeSession.sessionId)
+  if (!hasOtherSessionForProfile(activeSession.profileId)) {
+    void cancelAllTransfersForProfile(activeSession.profileId)
+  }
   failScriptExecutionsForSession(activeSession.sessionId, message)
   failNameSearchesForSession(activeSession.sessionId, message)
   failContentSearchesForSession(activeSession.sessionId, message)
-  cancelTransfersForSession(activeSession.sessionId)
   clearPreviewAssetsForSession(activeSession.sessionId)
   void cancelClientTasks(activeSession.client)
   sendConnectionClosed(activeSession.sessionId, activeSession.profileId, message)
@@ -56,6 +113,7 @@ function failActiveSession(activeSession: ActiveSession, message: MessageValue):
 
 /**
  * Stops a pending or live session and releases its connection resources.
+ * Keeps login-level server transfers running if another tab of the same server stays open.
  * @param sessionId Session to stop.
  * @returns A promise that resolves once the connection has been closed or was absent.
  */
@@ -64,20 +122,24 @@ export function stopSession(sessionId: string): Promise<void> {
   cancelNameSearchesForSession(sessionId)
   cancelContentSearchesForSession(sessionId)
   cancelScriptExecutionsForSession(sessionId)
-  const remoteOperations = cancelRemoteOperationsForSession(sessionId)
-  const transfers = cancelTransfersForSession(sessionId)
+  const remoteTasks = cancelRemoteTasksForSession(sessionId)
   clearPreviewAssetsForSession(sessionId)
   const activeSession = sessions.get(sessionId)
-  if (!activeSession) return Promise.resolve()
+  if (!activeSession) return remoteTasks
   sessions.delete(sessionId)
   unregisterPerformanceConnection(activeSession)
+  const sudoTransfers = cancelSudoTransfersForSession(activeSession.profileId, sessionId)
+  const serverTransfers = hasOtherSessionForProfile(activeSession.profileId)
+    ? Promise.resolve()
+    : cancelAllTransfersForProfile(activeSession.profileId)
   const commands = cancelClientTasks(activeSession.client)
   const fileCommands = revokeFileIdentity(activeSession)
-  return Promise.all([commands, fileCommands, remoteOperations, ...transfers.map((transfer) => transfer.settled)])
+  return Promise.all([commands, fileCommands, remoteTasks, sudoTransfers, serverTransfers])
     .then(() => { activeSession.client.end() })
 }
 
 export function stopSessionsForProfile(profileId: string): void {
+  void cancelAllTransfersForProfile(profileId)
   for (const [sessionId, pending] of pendingConnections) {
     if (pending.profileId !== profileId) continue
     stopSession(sessionId)
@@ -91,6 +153,7 @@ export function stopSessionsForProfile(profileId: string): void {
 }
 
 export async function stopAllSessions(): Promise<void> {
+  await cancelAllTransfersAndPools()
   const ids = new Set([...pendingConnections.keys(), ...sessions.keys()])
   await Promise.all([...ids].map(stopSession))
 }

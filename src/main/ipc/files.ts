@@ -1,9 +1,9 @@
 import { msg, LocalizedError } from '../../shared/i18n/messages'
 import { readAppSettings } from '../settings-store'
 import { ipcMain } from './trusted-ipc'
-import type { TextEncoding, TextSaveOptions, ContentSearchRequest, NameSearchRequest, OperationExecutionStrategy, ScriptExecutionRequest, UploadExecutionRequest } from '@shared/types'
+import type { TextEncoding, TextSaveOptions, ContentSearchRequest, NameSearchRequest, ScriptExecutionRequest } from '@shared/types'
 import { copyRemotePath, createRemoteDirectory, deleteRemoteEntries, listDirectory } from '../connections'
-import { cancelTransfer, downloadEntries, executeSelectedUpload, selectUploadSources, uploadSelectionContext, cancelUploadSelection, validateDownloadPaths, withTransferLock } from '../transfers'
+import { downloadEntries, uploadDroppedItems, uploadPickedFiles, uploadPickedFolder } from '../transfers'
 import { previewFile, readLogPreview, releasePreview, saveTextFile } from '../previews'
 import { cancelNameSearch, startNameSearch } from '../name-search'
 import { cancelContentSearch, startContentSearch } from '../content-search'
@@ -49,31 +49,30 @@ export function registerFilesIpc(): void {
     if (typeof requestId !== 'string' || !requestId) throw new LocalizedError(msg('errors.invalidScriptExecutionRequestId'))
     return cancelScriptExecution(requestId)
   })
-  ipcMain.handle('files:upload-select', (_event, request: unknown) => selectUploadSources(request))
-  ipcMain.handle('files:upload-execute', (event, request: unknown) => {
-    if (typeof request !== 'object' || request === null || !('selectionId' in request)
-      || typeof request.selectionId !== 'string' || !request.selectionId
-      || !('strategy' in request) || typeof request.strategy !== 'string') throw new LocalizedError(msg('errors.invalidUploadExecutionParameters'))
-    if (!['force', 'skip', 'update'].includes(request.strategy)) throw new LocalizedError(msg('errors.invalidUploadStrategy'))
-    const uploadRequest = request as unknown as UploadExecutionRequest
-    const selectionId = uploadRequest.selectionId
-    const { requestId, sessionId, profileId, commands } = uploadSelectionContext(selectionId)
-    return commands.track(withTransferLock(profileId, sessionId, requestId,
-      (signal) => executeSelectedUpload(event, selectionId, uploadRequest.strategy as OperationExecutionStrategy, signal),
-      () => { if (!event.sender.isDestroyed()) event.sender.send('files:transfer-queued', { requestId }) }))
+  ipcMain.handle('files:upload-files', (_event, sessionId: unknown, remoteDirectory: unknown) => {
+    if (typeof sessionId !== 'string' || !sessionId || typeof remoteDirectory !== 'string') {
+      throw new LocalizedError(msg('errors.invalidUploadSourceParameters'))
+    }
+    return uploadPickedFiles(sessionId, remoteDirectory)
   })
-  ipcMain.handle('files:upload-selection-cancel', (_event, selectionId: unknown) => {
-    if (typeof selectionId !== 'string' || !selectionId) throw new LocalizedError(msg('errors.invalidUploadSelectionId'))
-    return cancelUploadSelection(selectionId)
+  ipcMain.handle('files:upload-folder', (_event, sessionId: unknown, remoteDirectory: unknown) => {
+    if (typeof sessionId !== 'string' || !sessionId || typeof remoteDirectory !== 'string') {
+      throw new LocalizedError(msg('errors.invalidUploadSourceParameters'))
+    }
+    return uploadPickedFolder(sessionId, remoteDirectory)
   })
-  ipcMain.handle('files:download', (event, requestId: string, sessionId: string, remotePaths: unknown) => {
-    const paths = validateDownloadPaths(remotePaths)
-    const session = filesSession(sessionId)
-    return session.commands.track(withTransferLock(session.profileId, sessionId, requestId,
-      (signal) => downloadEntries(event, requestId, session, paths, signal),
-      () => { if (!event.sender.isDestroyed()) event.sender.send('files:transfer-queued', { requestId }) }))
+  ipcMain.handle('files:upload-dropped', (_event, sessionId: unknown, remoteDirectory: unknown, entries: unknown) => {
+    if (typeof sessionId !== 'string' || !sessionId || typeof remoteDirectory !== 'string') {
+      throw new LocalizedError(msg('errors.invalidUploadSourceParameters'))
+    }
+    return uploadDroppedItems(sessionId, remoteDirectory, entries)
   })
-  ipcMain.handle('files:transfer-cancel', (_event, requestId: string) => cancelTransfer(requestId))
+  ipcMain.handle('files:download', (_event, sessionId: unknown, remotePaths: unknown) => {
+    if (typeof sessionId !== 'string' || !sessionId) {
+      throw new LocalizedError(msg('errors.fileSessionIsNotConnected'))
+    }
+    return downloadEntries(sessionId, remotePaths)
+  })
   ipcMain.handle('files:create-directory', (_event, sessionId: string, remoteDirectory: string, name: string) => {
     return withFileCapabilities(sessionId, 'create-directory', () => createRemoteDirectory(sessionId, remoteDirectory, name))
   })

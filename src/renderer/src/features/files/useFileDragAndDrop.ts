@@ -8,7 +8,6 @@ interface UseFileDragAndDropOptions {
   sessionId: string
   sortedEntries: RemoteEntry[]
   selectedPathsRef: MutableRefObject<string[]>
-  operationActive: boolean
   onDropUpload: (entries: DroppedUploadEntry[]) => void
   onDropMove: (sourcePaths: string[], targetDirectory: string) => void
   onDropError: (error: unknown) => void
@@ -80,7 +79,6 @@ export function useFileDragAndDrop({
   sessionId,
   sortedEntries,
   selectedPathsRef,
-  operationActive,
   onDropUpload,
   onDropMove,
   onDropError,
@@ -106,7 +104,7 @@ export function useFileDragAndDrop({
       const target = targetElement?.dataset.entryPath
         ? sortedEntries.find((entry) => entry.path === targetElement.dataset.entryPath)
         : undefined
-      event.dataTransfer.dropEffect = hasRemoteFileDrag(event.dataTransfer, sessionId) && !operationActive
+      event.dataTransfer.dropEffect = hasRemoteFileDrag(event.dataTransfer, sessionId)
         && target?.type === 'directory' && !remoteSourcePaths.current.has(target.path) ? 'move' : 'none'
       return
     }
@@ -135,7 +133,7 @@ export function useFileDragAndDrop({
 
   /** Captures the dragged entries. @param entry Dragged row. @param event Row drag event. */
   const handleEntryDragStart = (entry: RemoteEntry, event: DragEvent<HTMLElement>) => {
-    if (operationActive || (entry.type !== 'file' && entry.type !== 'directory')) {
+    if (entry.type !== 'file' && entry.type !== 'directory') {
       event.preventDefault()
       return
     }
@@ -158,7 +156,7 @@ export function useFileDragAndDrop({
   const handleEntryDragOver = (entry: RemoteEntry, event: DragEvent<HTMLElement>) => {
     if (!hasRemoteFileDrag(event.dataTransfer, sessionId)) return
     event.preventDefault()
-    const validTarget = !operationActive && entry.type === 'directory' && !remoteSourcePaths.current.has(entry.path)
+    const validTarget = entry.type === 'directory' && !remoteSourcePaths.current.has(entry.path)
     event.dataTransfer.dropEffect = validTarget ? 'move' : 'none'
     setDropTargetPath(validTarget ? entry.path : null)
   }
@@ -175,7 +173,7 @@ export function useFileDragAndDrop({
     event.stopPropagation()
     setDropTargetPath(null)
     const paths = readRemoteFileDrag(event.dataTransfer, sessionId).map(({ path }) => path)
-    if (operationActive || entry.type !== 'directory' || paths.length === 0) return
+    if (entry.type !== 'directory' || paths.length === 0) return
     if (paths.includes(entry.path)) {
       onDropError(new LocalizedError(msg('files.cannotMoveAFolderIntoItself')))
       return

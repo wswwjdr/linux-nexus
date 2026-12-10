@@ -1,5 +1,5 @@
 import { prepareSettingsExit } from './settings-service'
-import { type MessageValue, msg, renderMessage } from '../shared/i18n/messages'
+import { type MessageValue, msg, renderMessage, tr } from '../shared/i18n/messages'
 import { applyLanguage } from './language'
 
 import { app, BrowserWindow, dialog, Menu, protocol } from 'electron'
@@ -7,6 +7,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { stopAllSessions } from './connections'
+import { cancelAllTransfersAndPools, countActiveTransfersGlobal } from './file-tasks'
 import { registerIpc } from './ipc'
 import { registerPreviewProtocol } from './preview-protocol'
 import { clearPreviewAssets, getMainWindow, messageFromError, setMainWindow } from './runtime'
@@ -179,11 +180,32 @@ let quitting = false
 let allowQuit = false
 const temporaryDirectories = ['linux-nexus-preview', 'linux-nexus-downloads']
 
+/** Confirms exiting while file transfers are still active or queued. */
+async function prepareTransferExit(): Promise<boolean> {
+  const activeCount = countActiveTransfersGlobal()
+  if (activeCount <= 0) return true
+  const window = getMainWindow()
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    message: tr('tasks.exitActiveTransfersTitle'),
+    detail: tr('tasks.exitActiveTransfersDetail', { count: activeCount }),
+    buttons: [tr('tasks.returnToApp'), tr('tasks.cancelTransfersAndExit')],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  const { response } = window && !window.isDestroyed()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options)
+  return response === 1
+}
+
 /** Stops application work and removes temporary files before exit. */
 async function cleanUpBeforeExit(): Promise<void> {
   await cleanUpLocalEdits()
   stopAllPerformanceMonitors()
   await stopAllAssistantTasks()
+  await cancelAllTransfersAndPools()
   await stopAllSessions()
   clearPreviewAssets()
   for (const name of temporaryDirectories) {
@@ -201,6 +223,7 @@ async function quitApplication(openInstaller?: () => Promise<void>): Promise<boo
   quitting = true
   try {
     if (!await prepareSettingsExit()) return false
+    if (!await prepareTransferExit()) return false
     if (!await prepareLocalEditExit()) return false
     await updater?.pause()
     await cleanUpBeforeExit()

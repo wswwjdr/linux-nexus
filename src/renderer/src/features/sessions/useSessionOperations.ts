@@ -1,11 +1,17 @@
 import { type MessageValue, msg, tr } from '@shared/i18n/messages'
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type { ServerProfile, SessionKind, StartupConnection, TrustHostKeyInput } from '@shared/types'
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { ServerProfile, SessionCloseGuard, SessionKind, StartupConnection, TrustHostKeyInput } from '@shared/types'
 import type { PendingHostKey, RecentConnection, SessionTab, BrowserContextMenu, DirectoryLoadOptions } from '@/app-types'
 import type { SessionFileWorkspaceActions } from '@/features/files/FileSessionWorkspace'
 import type { ToastNotice } from '@/GlobalToast'
 import { connectFailureText, errorMessage, getParentPath } from '@/app-utils'
 import { useDependencyConfirmation } from '@/features/dependencies/DependencyProvider'
+
+export interface SessionCloseConfirmation {
+  sessionId: string
+  profileName: string
+  guard: SessionCloseGuard
+}
 
 interface SessionContextMenuState {
   sessionId: string
@@ -76,6 +82,7 @@ export function useSessionOperations({
   const confirmDependencies = useDependencyConfirmation()
   const connectionAttempts = useRef(new Map<string, AbortController>())
   const startupConnectionAttemptedRef = useRef(false)
+  const [closeSessionConfirmation, setCloseSessionConfirmation] = useState<SessionCloseConfirmation | null>(null)
 
   useEffect(() => {
     if (!profileDataLoaded || startupConnectionAttemptedRef.current) return
@@ -267,8 +274,8 @@ export function useSessionOperations({
     void connectSession(session, profile)
   }
 
-  /** Closes the tab and cancels the connection attempt or active SSH session for `sessionId`. */
-  const closeSession = (sessionId: string) => {
+  /** Closes the tab immediately and disconnects its SSH session. */
+  const performCloseSession = (sessionId: string) => {
     const previousSessions = sessionsRef.current
     const closing = previousSessions.find((session) => session.id === sessionId)
     if (!closing) return
@@ -289,6 +296,38 @@ export function useSessionOperations({
     setBrowserContextMenu(null)
     setSessionContextMenu(null)
     void window.remoteFiles.disconnect(sessionId).catch((error) => showToast('error', errorMessage(error)))
+  }
+
+  /** Checks whether closing `sessionId` would interrupt active server transfers or remote ops before closing. */
+  const closeSession = (sessionId: string) => {
+    const closing = sessionsRef.current.find((session) => session.id === sessionId)
+    if (!closing) return
+    if (closing.status !== 'connected' || typeof window.remoteFiles?.checkSessionCloseGuard !== 'function') {
+      performCloseSession(sessionId)
+      return
+    }
+    const profileName = profiles.find((candidate) => candidate.id === closing.profileId)?.name ?? ''
+    void window.remoteFiles.checkSessionCloseGuard(sessionId).then((guard) => {
+      if (!sessionsRef.current.some((candidate) => candidate.id === sessionId)) return
+      if (guard.requiresConfirmation) {
+        setCloseSessionConfirmation({ sessionId, profileName, guard })
+      } else {
+        performCloseSession(sessionId)
+      }
+    }).catch(() => {
+      performCloseSession(sessionId)
+    })
+  }
+
+  const confirmCloseSession = () => {
+    if (!closeSessionConfirmation) return
+    const { sessionId } = closeSessionConfirmation
+    setCloseSessionConfirmation(null)
+    performCloseSession(sessionId)
+  }
+
+  const cancelCloseSession = () => {
+    setCloseSessionConfirmation(null)
   }
 
   const activateSession = (sessionId: string) => {
@@ -371,6 +410,9 @@ export function useSessionOperations({
     handleSessionTabContextMenuKeyDown,
     reconnectSession,
     closeSession,
+    closeSessionConfirmation,
+    confirmCloseSession,
+    cancelCloseSession,
     activateSession,
     goHome,
     navigateSession,

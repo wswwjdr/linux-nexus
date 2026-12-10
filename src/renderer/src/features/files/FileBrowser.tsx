@@ -6,11 +6,12 @@ import {
   Upload,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import type { DroppedUploadEntry, FileIdentity, RemoteEntry } from '@shared/types'
+import type { DroppedUploadEntry, FileIdentity, PasteStrategy, RemoteEntry } from '@shared/types'
 import type { DirectoryLoadOptions, FileViewMode, SortColumn, SortDirection } from '@/app-types'
 import { formatDate, formatSize, getParentPath } from '@/app-utils'
 import { fileShortcuts, matchesShortcut } from '@/keyboard-shortcuts'
 import { DependencyCancelledError, useFileDependencyAction } from '@/features/dependencies/DependencyProvider'
+import FileClipboardBar, { type RemoteClipboardState } from './FileClipboardBar'
 import FileEntryCollection from './FileEntryCollection'
 import FilePathBar, { type Breadcrumb } from './FilePathBar'
 import { useFileDragAndDrop } from './useFileDragAndDrop'
@@ -27,7 +28,9 @@ interface FileBrowserProps {
   sort: { column: SortColumn; direction: SortDirection }
   sortedEntries: RemoteEntry[]
   selectedPaths: string[]
-  operationActive: boolean
+  clipboard: RemoteClipboardState | null
+  canPaste: boolean
+  cutPaths: ReadonlySet<string>
   highlightedPath: string | null
   onViewModeChange: (mode: FileViewMode) => void
   onOpenFile: (entry: Pick<RemoteEntry, 'name' | 'path'>) => void
@@ -39,6 +42,9 @@ interface FileBrowserProps {
   onDeleteEntries: (entries: RemoteEntry[]) => void
   onDropUpload: (entries: DroppedUploadEntry[]) => void
   onDropMove: (sourcePaths: string[], targetDirectory: string) => void
+  onPasteClipboard: (strategy: PasteStrategy) => void
+  onRemoveClipboardItem: (path: string) => void
+  onClearClipboard: () => void
   onError: (error: unknown) => void
 }
 
@@ -53,7 +59,9 @@ export default function FileBrowser({
   sort,
   sortedEntries,
   selectedPaths,
-  operationActive,
+  clipboard,
+  canPaste,
+  cutPaths,
   highlightedPath,
   onViewModeChange,
   onNavigate,
@@ -65,6 +73,9 @@ export default function FileBrowser({
   onDeleteEntries,
   onDropUpload,
   onDropMove,
+  onPasteClipboard,
+  onRemoveClipboardItem,
+  onClearClipboard,
   onError,
 }: FileBrowserProps) {
   useLanguage()
@@ -199,7 +210,6 @@ export default function FileBrowser({
     sessionId,
     sortedEntries,
     selectedPathsRef,
-    operationActive,
     onDropUpload,
     onDropMove,
     onDropError: onError,
@@ -324,6 +334,15 @@ export default function FileBrowser({
         onNavigate={navigateDirectory}
         onSubmitPath={navigateToPath}
       />
+      {clipboard && (
+        <FileClipboardBar
+          clipboard={clipboard}
+          canPaste={canPaste}
+          onPaste={onPasteClipboard}
+          onRemoveItem={onRemoveClipboardItem}
+          onClear={onClearClipboard}
+        />
+      )}
       <div
         className={'file-content-wrap' + (selectionRectangle ? ' selecting' : '')}
         ref={contentRef}
@@ -350,7 +369,7 @@ export default function FileBrowser({
           viewMode={viewMode}
           dropTargetPath={dropTargetPath}
           hoveredPath={hoveredEntry?.entry.path ?? null}
-          operationActive={operationActive}
+          cutPaths={cutPaths}
           hoverCardRef={hoverCardRef}
           onToggleSort={onToggleSort}
           onEntryClick={handleEntryClick}
