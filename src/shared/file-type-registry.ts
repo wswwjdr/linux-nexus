@@ -67,11 +67,9 @@ export function normalizeFileTypeExtension(value: string): string {
 
 export function classifyFileTypeCategories(fileName: string, extensionsByCategory: FileTypeExtensions): FileTypeCategory[] {
   const name = fileName.slice(fileName.lastIndexOf('/') + 1).toLowerCase()
-  const firstDot = name.indexOf('.')
-  if (firstDot < 0 || firstDot === name.length - 1) return []
-  const fullSuffix = name.slice(firstDot)
+  if (!name || name.endsWith('.')) return []
   return fileTypeRegistry
-    .filter(({ id }) => extensionsByCategory[id].some((extension) => normalizeFileTypeExtension(extension) === fullSuffix))
+    .filter(({ id }) => extensionsByCategory[id].some((extension) => name.endsWith(normalizeFileTypeExtension(extension))))
     .map(({ id }) => id)
 }
 
