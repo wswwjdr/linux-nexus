@@ -48,6 +48,11 @@ interface FileBrowserProps {
   onError: (error: unknown) => void
 }
 
+/**
+ * Renders the active file listing and handles its selection and navigation.
+ * @param props Directory state, visible entries, and file interaction callbacks.
+ * @returns The file browser for the active session.
+ */
 export default function FileBrowser({
   sessionId,
   fileIdentity,
@@ -81,6 +86,7 @@ export default function FileBrowser({
   useLanguage()
   const withDependencies = useFileDependencyAction()
   const contentRef = useRef<HTMLDivElement>(null)
+  const focusedHighlightRef = useRef<string | null>(null)
   const hoverCardRef = useRef<HTMLDivElement>(null)
   const hoverTimerRef = useRef<number | null>(null)
   const pendingNavigation = useRef<AbortController | null>(null)
@@ -217,11 +223,18 @@ export default function FileBrowser({
   })
 
   useEffect(() => {
-    if (!highlightedPath) return
+    if (!highlightedPath) {
+      focusedHighlightRef.current = null
+      return
+    }
+    // A reorder can move the highlighted row but should not take focus from the menu.
+    if (focusedHighlightRef.current === highlightedPath) return
     const target = Array.from(contentRef.current?.querySelectorAll<HTMLElement>('[data-entry-path]') ?? [])
       .find((element) => element.dataset.entryPath === highlightedPath)
-    target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    target?.focus({ preventScroll: true })
+    if (!target) return
+    focusedHighlightRef.current = highlightedPath
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    target.focus({ preventScroll: true })
   }, [highlightedPath, sortedEntries, viewMode])
 
   useEffect(() => {

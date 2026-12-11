@@ -4,7 +4,7 @@ import type { PreviewType } from '@shared/file-type-registry'
 import { classifyFileTypeCategories, fileTypeDefinition } from '@shared/file-type-registry'
 import { previewTypesForFile, previewTypeLabels } from '@shared/preview-file-type'
 import { archiveBaseName, archiveFormatForName } from '@shared/archive'
-import type { SortColumn, SortDirection } from '@/app-types'
+import type { SessionTab, SortColumn, SortDirection } from '@/app-types'
 import { fileShortcuts, type KeyboardShortcut } from '@/keyboard-shortcuts'
 import type { OperationExecutionStrategy, PasteStrategy } from '@shared/types'
 
@@ -30,7 +30,7 @@ export type FileMenuIcon =
   | 'trash'
   | 'upload'
 
-export type FileMenuAction =
+type FileMenuCommand =
   | { type: 'preview'; previewType: PreviewType }
   | { type: 'preview-log' }
   | { type: 'extract-archive'; target: 'current-directory' | 'archive-directory' | 'choose-directory'; strategy: OperationExecutionStrategy }
@@ -45,36 +45,44 @@ export type FileMenuAction =
   | { type: 'copy-path' }
   | { type: 'rename' }
   | { type: 'delete' }
-  | { type: 'sort-column'; column: SortColumn }
-  | { type: 'sort-direction'; direction: SortDirection }
   | { type: 'create-directory' }
   | { type: 'upload-files' }
   | { type: 'upload-folder' }
   | { type: 'open-location' }
   | { type: 'properties' }
 
-export type FileMenuActionNode = {
-  kind: 'action'
+type FileMenuSortAction =
+  | { type: 'sort-column'; column: SortColumn }
+  | { type: 'sort-direction'; direction: SortDirection }
+
+export type FileMenuAction = FileMenuCommand | FileMenuSortAction
+
+type FileMenuItem = {
   id: string
   label: MessageValue
   icon?: FileMenuIcon
-  action: FileMenuAction
   disabled?: boolean
   disabledReason?: MessageValue
   description?: MessageValue
   shortcut?: KeyboardShortcut
-  checked?: boolean
 }
 
-export type FileMenuNode = FileMenuActionNode
+export type FileMenuActionNode = FileMenuItem & { kind: 'action'; action: FileMenuCommand }
+export type FileMenuChoiceNode = FileMenuItem & { kind: 'choice'; checked: boolean; action: FileMenuSortAction }
+
+export type FileMenuNode = FileMenuActionNode | FileMenuChoiceNode
   | { kind: 'submenu'; id: string; label: MessageValue; icon: FileMenuIcon; children: FileMenuNode[]; disabled?: boolean; disabledReason?: MessageValue }
   | { kind: 'separator'; id: string }
 
-export type FileContextMenuContext =
+type DirectoryMenuTarget = { kind: 'directory-background'; directory: string; canPaste: boolean }
+
+type EntryMenuTarget =
   | { kind: 'single-entry'; entry: RemoteEntry; canPaste: boolean }
   | { kind: 'multiple-entries'; entries: RemoteEntry[]; canPaste: boolean }
-  | { kind: 'directory-background'; directory: string; canPaste: boolean; sort: { column: SortColumn; direction: SortDirection } }
   | { kind: 'search-result'; result: SearchResultTarget }
+
+export type FileContextMenuTarget = EntryMenuTarget | DirectoryMenuTarget
+export type FileContextMenuContext = EntryMenuTarget | (DirectoryMenuTarget & { sort: SessionTab['sort'] })
 
 export interface FileContextMenuStrategy {
   readonly id: string
@@ -96,9 +104,21 @@ const action = (
   id: string,
   label: MessageValue,
   icon: FileMenuIcon | undefined,
-  menuAction: FileMenuAction,
-  options: Pick<FileMenuActionNode, 'disabled' | 'disabledReason' | 'description' | 'shortcut' | 'checked'> = {},
+  menuAction: FileMenuCommand,
+  options: Pick<FileMenuActionNode, 'disabled' | 'disabledReason' | 'description' | 'shortcut'> = {},
 ): FileMenuActionNode => ({ kind: 'action', id, label, icon, action: menuAction, ...options })
+
+/**
+ * Builds a choice that updates the current sort setting in place.
+ * @param id Stable menu item identifier.
+ * @param label Display text for the choice.
+ * @param sortAction Sort setting to update.
+ * @param checked Whether the choice matches the current sort setting.
+ * @returns A radio menu item with its current selection state.
+ */
+function sortChoice(id: string, label: MessageValue, sortAction: FileMenuSortAction, checked: boolean): FileMenuChoiceNode {
+  return { kind: 'choice', id, label, action: sortAction, checked, icon: checked ? 'check' : undefined }
+}
 
 const overwriteAndSkipStrategies: Array<{ strategy: PasteStrategy; label: MessageValue; description: MessageValue }> = [
   { strategy: 'force', label: msg('files.overwriteExistingFiles'), description: msg('files.replaceFilesWithTheSameNameAtTheDestination') },
@@ -326,20 +346,15 @@ const directoryBackgroundStrategy: FileContextMenuStrategy = {
         label: tr('files.sortBy'),
         icon: 'arrow-up-down',
         children: [
-          ...sortColumns.map(({ column, label }) => action(
+          ...sortColumns.map(({ column, label }) => sortChoice(
             'sort-' + column,
             label,
-            context.sort.column === column ? 'check' : undefined,
             { type: 'sort-column', column },
-            { checked: context.sort.column === column },
+            context.sort.column === column,
           )),
           { kind: 'separator', id: 'sort-direction-separator' },
-          action('sort-ascending', tr('files.ascending'), context.sort.direction === 'ascending' ? 'check' : undefined, { type: 'sort-direction', direction: 'ascending' }, {
-            checked: context.sort.direction === 'ascending',
-          }),
-          action('sort-descending', tr('files.descending'), context.sort.direction === 'descending' ? 'check' : undefined, { type: 'sort-direction', direction: 'descending' }, {
-            checked: context.sort.direction === 'descending',
-          }),
+          sortChoice('sort-ascending', tr('files.ascending'), { type: 'sort-direction', direction: 'ascending' }, context.sort.direction === 'ascending'),
+          sortChoice('sort-descending', tr('files.descending'), { type: 'sort-direction', direction: 'descending' }, context.sort.direction === 'descending'),
         ],
       },
       action('copy-path', tr('files.copyPath'), 'copy', { type: 'copy-path' }),

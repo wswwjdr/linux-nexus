@@ -64,7 +64,11 @@ export default function App(props: { initialSettings: AppSettings }) {
   return <DependencyProvider><AppWorkspace {...props} /></DependencyProvider>
 }
 
-/** Renders the application workspace with its initial settings. */
+/**
+ * Renders the application workspace and connects its session actions.
+ * @param props Application settings to use when the workspace opens.
+ * @returns The application workspace, including its session views and dialogs.
+ */
 function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
   useLanguage()
   const [sessions, setSessions] = useState<SessionTab[]>([])
@@ -579,10 +583,8 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
   }
 
   const { openEntryContextMenu, openDirectoryContextMenu, dispatchFileMenuAction } = useFileMenuActions({
-    activeSession,
     connectedSessionId,
     currentPath,
-    sort,
     canPasteRemote,
     setBrowserContextMenu,
     setSessionContextMenu,
@@ -603,7 +605,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     addAssistantReferences,
     locateSearchResult,
     openEntryProperties: (sessionId, path) => setEntryProperties({ sessionId, path, anchor: contextMenuAnchorRef.current }),
-    patchSession,
+    updateSession,
     showToast,
   })
   const searchOpen = connectedSessionId !== null && searchOpenSessionIds.has(connectedSessionId)

@@ -317,7 +317,7 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
 
         {browserContextMenu && activeSession?.kind === 'files' && (
           <FileContextMenu
-            context={browserContextMenu}
+            context={browserContextMenu.kind === 'directory-background' ? { ...browserContextMenu, sort } : browserContextMenu}
             position={browserContextMenu}
             fileTypeExtensions={fileTypeExtensions}
             anchorRef={contextMenuAnchorRef}

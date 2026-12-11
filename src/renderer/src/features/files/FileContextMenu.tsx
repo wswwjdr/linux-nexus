@@ -11,6 +11,7 @@ import {
   type FileContextMenuContext,
   type FileMenuAction,
   type FileMenuActionNode,
+  type FileMenuChoiceNode,
   type FileMenuIcon,
   type FileMenuNode,
 } from './file-menu'
@@ -56,33 +57,33 @@ function menuLabel(context: FileContextMenuContext): string {
 }
 
 /**
- * Renders one file context menu command, including its shortcut when available.
- * @param props Action node, row class name, and command dispatcher.
- * @returns A menu button for the command.
+ * Renders one file context menu command or choice.
+ * @param props Menu item, row class name, and activation handler.
+ * @returns A menu button with the item's shortcut or selection state.
  */
 function MenuAction({
   node,
   className,
-  onAction,
+  onActivate,
 }: {
-  node: FileMenuActionNode
+  node: FileMenuActionNode | FileMenuChoiceNode
   className: string
-  onAction: (action: FileMenuAction) => void
+  onActivate: () => void
 }) {
   useLanguage()
   const Icon = node.icon ? icons[node.icon] : null
-  const role = node.checked === undefined ? 'menuitem' : 'menuitemradio'
+  const isChoice = node.kind === 'choice'
   return (
     <button
       type="button"
       className={className + (node.action.type === 'delete' ? ' danger-action' : '') + (node.action.type === 'preview' ? ' preview-action' : '') + (node.action.type === 'preview-log' ? ' log-preview-action' : '')}
-      role={role}
-      aria-checked={node.checked}
+      role={isChoice ? 'menuitemradio' : 'menuitem'}
+      aria-checked={isChoice ? node.checked : undefined}
       aria-keyshortcuts={ariaKeyShortcut(node.shortcut)}
       aria-label={node.disabledReason ? tr('common.disabledAction', { action: node.label, reason: node.disabledReason }) : undefined}
       title={renderMessage(node.disabledReason ?? node.description ?? node.label)}
       disabled={node.disabled}
-      onClick={() => onAction(node.action)}
+      onClick={onActivate}
     >
       <span className="context-menu-action-icon">{Icon && <Icon size={16} />}</span>
       <span className="context-menu-label">{renderMessage(node.label)}</span>
@@ -91,6 +92,11 @@ function MenuAction({
   )
 }
 
+/**
+ * Displays the file context menu and manages submenu interaction and dismissal.
+ * @param props Current menu context, placement, and interaction callbacks.
+ * @returns The root menu and its open submenu.
+ */
 export default function FileContextMenu({ context, fileTypeExtensions, position, anchorRef, onAction, onClose, label }: FileContextMenuProps) {
   const language = useLanguage()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -117,19 +123,24 @@ export default function FileContextMenu({ context, fileTypeExtensions, position,
   }, [])
 
   useEffect(() => {
-    const dismissOnOutsidePointer = (event: PointerEvent) => {
+    /**
+     * Dismisses the menu when the user clicks or scrolls outside it.
+     * @param event Pointer or wheel event from the document.
+     */
+    const dismissOnOutsideInteraction = (event: PointerEvent | WheelEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) onClose()
     }
     const dismiss = () => onClose()
-    document.addEventListener('pointerdown', dismissOnOutsidePointer)
+    document.addEventListener('pointerdown', dismissOnOutsideInteraction)
+    // Sorting can scroll the file list to a highlighted entry without a user gesture.
+    document.addEventListener('wheel', dismissOnOutsideInteraction, { passive: true })
     window.addEventListener('blur', dismiss)
     window.addEventListener('resize', dismiss)
-    window.addEventListener('scroll', dismiss, true)
     return () => {
-      document.removeEventListener('pointerdown', dismissOnOutsidePointer)
+      document.removeEventListener('pointerdown', dismissOnOutsideInteraction)
+      document.removeEventListener('wheel', dismissOnOutsideInteraction)
       window.removeEventListener('blur', dismiss)
       window.removeEventListener('resize', dismiss)
-      window.removeEventListener('scroll', dismiss, true)
     }
   }, [onClose])
 
@@ -154,7 +165,14 @@ export default function FileContextMenu({ context, fileTypeExtensions, position,
     }
   }, [openSubmenu])
 
-  const handleAction = (action: FileMenuAction) => onAction(action, context)
+  /**
+   * Runs a menu item and closes the menu when the item is a command.
+   * @param node The activated command or choice.
+   */
+  const activateItem = (node: FileMenuActionNode | FileMenuChoiceNode) => {
+    if (node.kind === 'action') onClose()
+    onAction(node.action, context)
+  }
 
   const focusSubmenuTrigger = () => {
     openSubmenuTriggerRef.current?.focus()
@@ -218,9 +236,17 @@ export default function FileContextMenu({ context, fileTypeExtensions, position,
     focusItem(items[(index + step + items.length) % items.length])
   }
 
+  /**
+   * Renders a menu item, separator, or submenu.
+   * @param node The menu node to render.
+   * @param actionClassName The class for an item at this menu level.
+   * @returns The rendered menu node.
+   */
   const renderNode = (node: FileMenuNode, actionClassName = 'entry-context-action'): ReactElement => {
     if (node.kind === 'separator') return <div className="context-menu-separator" role="separator" key={node.id} />
-    if (node.kind === 'action') return <MenuAction node={node} className={actionClassName} onAction={handleAction} key={node.id} />
+    if (node.kind === 'action' || node.kind === 'choice') {
+      return <MenuAction node={node} className={actionClassName} onActivate={() => activateItem(node)} key={node.id} />
+    }
     const Icon = icons[node.icon]
     const isOpen = !node.disabled && openSubmenu === node.id
     return (

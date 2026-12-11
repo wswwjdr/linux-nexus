@@ -1,7 +1,7 @@
 import { type LanguagePreference } from '@shared/i18n/languages'
 import { type MessageValue } from '@shared/i18n/messages'
 import type { CommandAlias, FileIdentity, LogPreviewPage, PerformanceThresholds, FileTypeExtensions, PreviewLimits, PreviewResult, RemoteEntry, ScriptExecutionRequest, ServerProfile, SessionKind, ThemeMode } from '@shared/types'
-import type { FileContextMenuContext } from './features/files/file-menu'
+import type { FileContextMenuTarget } from './features/files/file-menu'
 
 export interface ProfileForm {
   id: string
@@ -85,7 +85,7 @@ export interface SessionContextMenuState extends ContextMenuPosition {
   sessionId: string
 }
 
-export type BrowserContextMenu = Exclude<FileContextMenuContext, { kind: 'search-result' }>
+export type BrowserContextMenu = Exclude<FileContextMenuTarget, { kind: 'search-result' }>
   & ContextMenuPosition
   & { anchor: HTMLElement }
 

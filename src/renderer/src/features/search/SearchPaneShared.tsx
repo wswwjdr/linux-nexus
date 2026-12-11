@@ -119,6 +119,11 @@ export function historyScopeLabel(conditions: SearchScopeConditions): string {
   return conditions.rootPath
 }
 
+/**
+ * Displays the file context menu for an active search result.
+ * @param props Menu state, placement, and file action callbacks.
+ * @returns The result menu when open, or null.
+ */
 export function ResultMenu({
   menu,
   anchorRef,
@@ -140,10 +145,7 @@ export function ResultMenu({
       position={{ x: menu.x, y: menu.y }}
       anchorRef={anchorRef}
       fileTypeExtensions={fileTypeExtensions}
-      onAction={(action, context) => {
-        onClose()
-        onAction(action, context)
-      }}
+      onAction={onAction}
       onClose={onClose}
     />
   )

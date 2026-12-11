@@ -5,7 +5,7 @@ import { fileReferences } from './remote-file-drag'
 import type { RemoteEntry } from '@shared/types'
 import type { BrowserContextMenu, SessionTab } from '../../app-types'
 import type { SessionFileWorkspaceActions } from './FileSessionWorkspace'
-import type { FileContextMenuContext, FileMenuAction } from './file-menu'
+import type { FileContextMenuTarget, FileMenuAction } from './file-menu'
 import type { ToastNotice } from '../../GlobalToast'
 import type { useRemoteOperations } from '../remote-files/useRemoteOperations'
 import type { useSessionOperations } from '../sessions/useSessionOperations'
@@ -19,10 +19,8 @@ type TransferOperations = ReturnType<typeof useTransfers>
 type ScriptExecution = ReturnType<typeof useScriptExecution>
 
 interface UseFileMenuActionsOptions {
-  activeSession: SessionTab | null
   connectedSessionId: string | null
   currentPath: string
-  sort: SessionTab['sort']
   canPasteRemote: boolean
   setBrowserContextMenu: Dispatch<SetStateAction<BrowserContextMenu | null>>
   setSessionContextMenu: Dispatch<SetStateAction<{ sessionId: string; x: number; y: number } | null>>
@@ -36,16 +34,18 @@ interface UseFileMenuActionsOptions {
   addAssistantReferences: (sessionId: string, references: AssistantFileReference[]) => boolean
   locateSearchResult: SessionOperations['locateSearchResult']
   openEntryProperties: (sessionId: string, path: string) => void
-  patchSession: (sessionId: string, patch: Partial<SessionTab>) => void
+  updateSession: (sessionId: string, update: (session: SessionTab) => SessionTab) => void
   showToast: (kind: ToastNotice['kind'], message: MessageValue, action?: ToastNotice['action']) => void
 }
 
-/** Resolves browser menus and dispatches actions with their originating file session. */
+/**
+ * Resolves browser menu targets and dispatches actions with their originating file session.
+ * @param options Workspace state and the handlers for file menu actions.
+ * @returns Handlers to open browser menus and execute file menu actions.
+ */
 export function useFileMenuActions({
-  activeSession,
   connectedSessionId,
   currentPath,
-  sort,
   canPasteRemote,
   setBrowserContextMenu,
   setSessionContextMenu,
@@ -58,7 +58,7 @@ export function useFileMenuActions({
   addAssistantReferences,
   locateSearchResult,
   openEntryProperties,
-  patchSession,
+  updateSession,
   showToast,
 }: UseFileMenuActionsOptions) {
   const openBrowserContextMenu = (menu: BrowserContextMenu) => {
@@ -74,21 +74,30 @@ export function useFileMenuActions({
       : { kind: 'multiple-entries', entries: [...entries], canPaste: canPasteRemote, x, y, anchor })
   }
 
+  /**
+   * Opens the menu for the current directory.
+   * @param x Horizontal menu position in the viewport.
+   * @param y Vertical menu position in the viewport.
+   * @param anchor Element to focus when the menu is dismissed by keyboard.
+   */
   const openDirectoryContextMenu = (x: number, y: number, anchor: HTMLElement) => {
     openBrowserContextMenu({
       kind: 'directory-background',
       directory: currentPath,
       canPaste: canPasteRemote,
-      sort,
       x,
       y,
       anchor,
     })
   }
 
+  /**
+   * Copies a remote path to the clipboard and reports the result.
+   * @param remotePath Path to copy.
+   * @returns A promise that settles after the result is reported.
+   */
   const copyPath = async (remotePath: string) => {
     if (!connectedSessionId) return
-    setBrowserContextMenu(null)
     try {
       await window.remoteFiles.copyRemotePath(connectedSessionId, remotePath)
       showToast('info', msg('files.pathCopied'))
@@ -98,13 +107,12 @@ export function useFileMenuActions({
   }
 
   /**
-   * Applies the chosen menu action to the supplied context and file session.
+   * Applies the chosen menu action to the supplied target and file session.
    * @param action The selected command.
    * @param context The entries or directory targeted by the menu.
    * @param sessionId The source file connection.
    */
-  const dispatchFileMenuAction = (action: FileMenuAction, context: FileContextMenuContext, sessionId: string) => {
-    setBrowserContextMenu(null)
+  const dispatchFileMenuAction = (action: FileMenuAction, context: FileContextMenuTarget, sessionId: string) => {
     if (context.kind === 'search-result'
       && (action.type === 'run-script' || action.type === 'adjust-script-command')) setSearchOpen(sessionId, false)
     const entry = context.kind === 'single-entry' ? context.entry
@@ -168,13 +176,14 @@ export function useFileMenuActions({
         if (context.kind === 'single-entry') remoteOperations.requestRemoteEntryRename(context.entry, sessionId)
         break
       case 'sort-column':
-        if (context.kind === 'directory-background' && activeSession?.kind === 'files') {
-          patchSession(activeSession.id, { sort: { ...context.sort, column: action.column } })
-        }
-        break
       case 'sort-direction':
-        if (context.kind === 'directory-background' && activeSession?.kind === 'files') {
-          patchSession(activeSession.id, { sort: { ...context.sort, direction: action.direction } })
+        if (context.kind === 'directory-background') {
+          updateSession(sessionId, (session) => session.kind !== 'files' ? session : {
+            ...session,
+            sort: action.type === 'sort-column'
+              ? { ...session.sort, column: action.column }
+              : { ...session.sort, direction: action.direction },
+          })
         }
         break
       case 'create-directory':
