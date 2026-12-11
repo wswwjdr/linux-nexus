@@ -1,5 +1,5 @@
 import { LocalizedError, messageFromUnknown, msg, type MessageValue } from '../shared/i18n/messages'
-import type { CpuUsage, DiskActivity, MountUsage, NetworkActivity, ResourceCapacity } from '../shared/types/performance'
+import type { DiskActivity, LogicalCpuUsage, MountUsage, NetworkActivity, ResourceCapacity } from '../shared/types/performance'
 
 const sources = {
   uptime: '/proc/uptime',
@@ -10,29 +10,45 @@ const sources = {
   network: '/proc/net/dev',
 } as const
 
-// Each proc file has its own exit status. Proc text cannot contain the NUL frame separator.
-export const PERFORMANCE_COMMAND = [
-  'export LC_ALL=C',
-  "read_source() { printf '%s\\000' \"$1\"; cat -- \"$2\"; printf '\\000%s\\000' \"$?\"; }",
-  ...Object.entries(sources).map(([key, path]) => 'read_source ' + key + ' ' + path),
-].join('\n')
-
-export const MOUNT_CAPACITY_COMMAND = 'LC_ALL=C exec df --local --block-size=1 --output=fstype,size,used,avail,pcent,target'
-
 type Source = keyof typeof sources
-type Result<T> = { value: T; error?: never } | { value?: never; error: MessageValue }
-type CpuCounters = { bootTime: number; total: bigint[]; logical: Map<number, bigint[]> }
+const summarySources = ['stat', 'memory'] as const
+const detailSources = ['uptime', 'stat', 'load', 'memory', 'disks', 'network'] as const
+
+/**
+ * Builds a script that frames each proc file's contents and exit status using NUL separators.
+ * @param keys Sources to read, in wire order.
+ * @returns The shell script sent over SSH.
+ */
+function procCommand(keys: readonly Source[]): string {
+  return [
+    'export LC_ALL=C',
+    "read_source() { printf '%s\\000' \"$1\"; cat -- \"$2\"; printf '\\000%s\\000' \"$?\"; }",
+    ...keys.map((key) => 'read_source ' + key + ' ' + sources[key]),
+  ].join('\n')
+}
+
+export const SUMMARY_COMMAND = procCommand(summarySources)
+export const PERFORMANCE_COMMAND = procCommand(detailSources)
+export const MOUNT_CAPACITY_COMMAND = 'LC_ALL=C exec df --local --block-size=1 --output=fstype,size,used,avail,pcent,target'
+export const ROOT_CAPACITY_COMMAND = MOUNT_CAPACITY_COMMAND + ' -- /'
+
+export type SampleResult<T> = { value: T; error?: never } | { value?: never; error: MessageValue }
+type CpuCounters = { bootTime: number; total: bigint[] }
 type DiskCounters = { name: string; reads: bigint; writes: bigint; sectorsRead: bigint; sectorsWritten: bigint }
 type NetworkCounters = { received: bigint; transmitted: bigint }
 
+interface RawDetailSample {
+  uptime: SampleResult<number>
+  cores: SampleResult<Map<number, bigint[]>>
+  load: SampleResult<[number, number, number]>
+  swap: SampleResult<ResourceCapacity>
+  disks: SampleResult<Map<string, DiskCounters>>
+  network: SampleResult<Map<string, NetworkCounters>>
+}
+
 interface RawPerformanceSample {
-  uptime: Result<number>
-  cpu: Result<CpuCounters>
-  load: Result<[number, number, number]>
-  memory: Result<ResourceCapacity>
-  swap: Result<ResourceCapacity>
-  disks: Result<Map<string, DiskCounters>>
-  network: Result<Map<string, NetworkCounters>>
+  summary: { cpu: SampleResult<CpuCounters>; memory: SampleResult<ResourceCapacity> }
+  details?: RawDetailSample
 }
 
 /** Reports malformed values from source with a localized error. */
@@ -41,7 +57,7 @@ function invalid(source: string): never {
 }
 
 /** Converts a localized source failure into a result while propagating programming errors from read. */
-function capture<T>(read: () => T): Result<T> {
+function capture<T>(read: () => T): SampleResult<T> {
   try {
     return { value: read() }
   } catch (error) {
@@ -71,34 +87,57 @@ function decimal(value: string | undefined, source: string): number {
   return Number(value)
 }
 
-/** Parses a single kernel stat report into aggregate, logical CPU, and boot counters. */
+/**
+ * Extracts aggregate CPU counters from the kernel stat report.
+ * @param body Remote contents of /proc/stat.
+ * @returns Aggregate ticks and boot time for comparison with the next sample.
+ */
 function parseCpu(body: string): CpuCounters {
   const source = sources.stat
   let total: bigint[] | undefined
   let bootTime: number | undefined
-  const logical = new Map<number, bigint[]>()
   for (const line of body.trim().split('\n')) {
-    const [label, ...values] = line.trim().split(/\s+/)
-    if (label === 'btime') {
+    const fields = /^\s*(cpu|btime)\s+(.*)$/.exec(line)
+    if (!fields) continue
+    const values = fields[2].trim().split(/\s+/)
+    if (fields[1] === 'btime') {
       if (bootTime !== undefined || values.length !== 1) invalid(source)
       bootTime = integer(values[0], source)
       continue
     }
-    if (!/^cpu\d*$/.test(label)) continue
-    if (values.length < 8) invalid(source)
-    // Guest time is already included in user and nice.
-    const ticks = values.slice(0, 8).map((value) => counter(value, source))
-    if (label === 'cpu') {
-      if (total) invalid(source)
-      total = ticks
-    } else {
-      const id = integer(label.slice(3), source)
-      if (logical.has(id)) invalid(source)
-      logical.set(id, ticks)
-    }
+    if (total) invalid(source)
+    total = cpuTicks(values)
   }
-  if (!total || !logical.size || bootTime === undefined) invalid(source)
-  return { total, logical, bootTime }
+  if (!total || bootTime === undefined) invalid(source)
+  return { total, bootTime }
+}
+
+/**
+ * Extracts logical CPU counters from the kernel stat report.
+ * @param body Remote contents of /proc/stat.
+ * @returns Tick counters indexed by logical CPU ID.
+ */
+function parseCores(body: string): Map<number, bigint[]> {
+  const logical = new Map<number, bigint[]>()
+  for (const line of body.split('\n')) {
+    const fields = /^\s*cpu(\d+)\s+(.*)$/.exec(line)
+    if (!fields) continue
+    const id = integer(fields[1], sources.stat)
+    if (logical.has(id)) invalid(sources.stat)
+    logical.set(id, cpuTicks(fields[2].trim().split(/\s+/)))
+  }
+  if (!logical.size) invalid(sources.stat)
+  return logical
+}
+
+/**
+ * Validates CPU ticks. Guest time is already included in the user and nice counters.
+ * @param values Fields from one CPU row, excluding the CPU label.
+ * @returns The first eight counters.
+ */
+function cpuTicks(values: string[]): bigint[] {
+  if (values.length < 8) invalid(sources.stat)
+  return values.slice(0, 8).map((value) => counter(value, sources.stat))
 }
 
 /** Reads total and available KiB for one resource from meminfo and returns byte capacities. */
@@ -147,13 +186,18 @@ function parseNetwork(body: string): Map<string, NetworkCounters> {
   return interfaces
 }
 
-/** Reads the fixed SSH frames from output, preserving success or failure for each metric source. */
-export function parsePerformanceSample(output: string): RawPerformanceSample {
+/**
+ * Parses framed procfs data and preserves each source's error independently.
+ * @param output SSH standard output.
+ * @param collectDetails Whether the script included detail sources.
+ * @returns Summary counters and capacities with optional detail counters and readings.
+ */
+export function parsePerformanceSample(output: string, collectDetails: boolean): RawPerformanceSample {
   const fields = output.split('\0')
-  const entries = Object.entries(sources)
-  if (fields.length !== entries.length * 3 + 1 || fields.at(-1) !== '') invalid('procfs')
+  const keys = collectDetails ? detailSources : summarySources
+  if (fields.length !== keys.length * 3 + 1 || fields.at(-1) !== '') invalid('procfs')
   const bodies = new Map<string, { data: string; status: string }>()
-  for (const [index, [key]] of entries.entries()) {
+  for (const [index, key] of keys.entries()) {
     const [name, data, status] = fields.slice(index * 3, index * 3 + 3)
     if (name !== key || !/^\d{1,3}$/.test(status)) invalid('procfs')
     bodies.set(key, { data, status })
@@ -164,18 +208,23 @@ export function parsePerformanceSample(output: string): RawPerformanceSample {
     if (body.status !== '0') throw new LocalizedError(msg('performance.sourceFailed', { source: sources[key], code: body.status }))
     return body.data
   }
-  return {
-    uptime: capture(() => decimal(read('uptime').trim().split(/\s+/)[0], sources.uptime)),
+  const summary = {
     cpu: capture(() => parseCpu(read('stat'))),
+    memory: capture(() => parseMemory(read('memory'), 'MemTotal:', 'MemAvailable:')),
+  }
+  if (!collectDetails) return { summary }
+  const details: RawDetailSample = {
+    uptime: capture(() => decimal(read('uptime').trim().split(/\s+/)[0], sources.uptime)),
+    cores: capture(() => parseCores(read('stat'))),
     load: capture(() => {
       const [one, five, fifteen] = read('load').trim().split(/\s+/)
       return [decimal(one, sources.load), decimal(five, sources.load), decimal(fifteen, sources.load)]
     }),
-    memory: capture(() => parseMemory(read('memory'), 'MemTotal:', 'MemAvailable:')),
     swap: capture(() => parseMemory(read('memory'), 'SwapTotal:', 'SwapFree:')),
     disks: capture(() => parseDisks(read('disks'))),
     network: capture(() => parseNetwork(read('network'))),
   }
+  return { summary, details }
 }
 
 /** Parses GNU df's fixed columns. The final column consumes the complete mount path, including spaces. */
@@ -214,29 +263,35 @@ function rate(next: bigint, previous: bigint | undefined, seconds: number, units
 }
 
 /** Transforms a successful result through project, forwarding localized source errors as-is. */
-function mapResult<T, U>(result: Result<T>, project: (input: T) => U): Result<U> {
+function mapResult<T, U>(result: SampleResult<T>, project: (input: T) => U): SampleResult<U> {
   return result.error !== undefined ? { error: result.error } : { value: project(result.value) }
 }
 
-/** Derives UI metrics from consecutive remote samples, discarding baselines after a restart or clock failure. */
+/**
+ * Derives usage and rates while discarding baselines after a server restart or invalid interval.
+ * @param next Current remote sample.
+ * @param previous Previous remote sample, or null when sampling starts.
+ * @returns Summary readings and details if requested by the current sample.
+ */
 export function calculatePerformanceMetrics(next: RawPerformanceSample, previous: RawPerformanceSample | null) {
-  const elapsed = (next.uptime.value ?? 0) - (previous?.uptime.value ?? Infinity)
-  const oldBoot = previous?.cpu.value?.bootTime
-  const newBoot = next.cpu.value?.bootTime
-  const baseline = elapsed > 0 && (oldBoot === undefined || newBoot === undefined || oldBoot === newBoot)
-    ? previous : null
-  return {
-    uptime: next.uptime,
-    cpu: mapResult(next.cpu, ({ total, logical }): CpuUsage => ({
-      percent: cpuPercent(total, baseline?.cpu.value?.total),
-      logical: [...logical].sort(([a], [b]) => a - b).map(([id, ticks]) => ({
-        id, percent: cpuPercent(ticks, baseline?.cpu.value?.logical.get(id)),
-      })),
-    })),
-    load: next.load,
-    memory: next.memory,
-    swap: next.swap,
-    disks: mapResult(next.disks, (disks): DiskActivity[] => Array.from(disks, ([id, disk]) => {
+  const priorCpu = previous?.summary.cpu.value
+  const nextCpu = next.summary.cpu.value
+  const sameBoot = priorCpu?.bootTime === nextCpu?.bootTime
+  const summary = {
+    cpu: mapResult(next.summary.cpu, ({ total }) => cpuPercent(total, sameBoot ? priorCpu?.total : undefined)),
+    memory: next.summary.memory,
+  }
+  const detail = next.details
+  if (!detail) return { summary }
+  const elapsed = (detail.uptime.value ?? 0) - (previous?.details?.uptime.value ?? Infinity)
+  const baseline = elapsed > 0 && (sameBoot || !priorCpu || !nextCpu) ? previous?.details : undefined
+  const details = {
+    uptime: detail.uptime,
+    cores: mapResult(detail.cores, (cores): LogicalCpuUsage[] => [...cores].sort(([a], [b]) => a - b)
+      .map(([id, ticks]) => ({ id, percent: cpuPercent(ticks, baseline?.cores.value?.get(id)) }))),
+    load: detail.load,
+    swap: detail.swap,
+    disks: mapResult(detail.disks, (disks): DiskActivity[] => Array.from(disks, ([id, disk]) => {
       const prior = baseline?.disks.value?.get(id)
       return {
         id, name: disk.name,
@@ -246,7 +301,7 @@ export function calculatePerformanceMetrics(next: RawPerformanceSample, previous
         writesPerSecond: rate(disk.writes, prior?.writes, elapsed),
       }
     }).sort((a, b) => a.name.localeCompare(b.name))),
-    network: mapResult(next.network, (network): NetworkActivity[] => Array.from(network, ([name, iface]) => {
+    network: mapResult(detail.network, (network): NetworkActivity[] => Array.from(network, ([name, iface]) => {
       const prior = baseline?.network.value?.get(name)
       return {
         name,
@@ -255,4 +310,5 @@ export function calculatePerformanceMetrics(next: RawPerformanceSample, previous
       }
     }).sort((a, b) => a.name.localeCompare(b.name))),
   }
+  return { summary, details }
 }

@@ -83,9 +83,9 @@ const api: RemoteFilesTransport = {
    */
   getPerformanceMonitorState: (profileId: string) => ipcRenderer.invoke('performance:snapshot', profileId),
   /**
-   * Changes a server's shared monitor switch.
+   * Changes a server's shared detailed monitoring switch.
    * @param profileId Server configuration ID.
-   * @param enabled Desired switch value.
+   * @param enabled Whether to collect detailed metrics alongside the summary.
    * @returns The updated monitor state.
    */
   setPerformanceMonitorEnabled: (profileId: string, enabled: boolean) => ipcRenderer.invoke('performance:set-enabled', profileId, enabled),

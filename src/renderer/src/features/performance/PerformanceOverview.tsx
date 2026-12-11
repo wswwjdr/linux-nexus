@@ -47,44 +47,48 @@ function CapacityNotes({ value }: { value: ResourceCapacity }) {
 
 /**
  * Builds the headline cards and per-core breakdown from the latest metric snapshots.
- * @param props Metric snapshots and configured thresholds.
+ * @param props Shared summary, optional details and configured thresholds.
  * @returns The dashboard overview.
  */
-export function PerformanceOverview({ metrics, thresholds }: Pick<PerformanceMonitorState, 'metrics'> & { thresholds: PerformanceThresholds }) {
+export function PerformanceOverview({ summary, details, thresholds }: {
+  summary: PerformanceMonitorState['summary']
+  details?: PerformanceMonitorState['details']
+  thresholds: PerformanceThresholds
+}) {
   const [allCores, setAllCores] = useState(false)
-  const cpu = metrics.cpu?.latest?.value
-  const memory = metrics.memory?.latest?.value
-  const swap = metrics.swap?.latest?.value
-  const root = metrics.mounts?.latest?.value.find((mount) => mount.target === '/')
-  const load = metrics.load?.latest?.value
-  const activeCores = current(metrics.cpu)?.logical.length
-  const currentLoad = current(metrics.load)
-  const hottest = cpu?.logical.reduce<typeof cpu.logical[number] | undefined>((highest, core) =>
+  const cpu = current(summary.cpu)
+  const memory = current(summary.memory)
+  const root = current(summary.root)
+  const cores = details?.cores?.latest?.value
+  const swap = details?.swap?.latest?.value
+  const load = details?.load?.latest?.value
+  const activeCores = current(details?.cores)?.length
+  const currentLoad = current(details?.load)
+  const hottest = cores?.reduce<typeof cores[number] | undefined>((highest, core) =>
     core.percent !== null && core.percent > (highest?.percent ?? -1) ? core : highest, undefined)
 
   return <>
-    <div className="performance-overview">
-      <MetricCard label={tr('settings.cpuUsage')} icon={Cpu} value={percent(cpu?.percent)} metric={metrics.cpu}
-        level={severity(current(metrics.cpu)?.percent, thresholds.cpu)} meter={cpu?.percent ?? null}>
-        {cpu && <span className="performance-note">{tr('common.logicalCpus')} · {number(cpu.logical.length, 0)}</span>}
-        {cpu?.percent === null && !metrics.cpu?.error && <p className="performance-note">{tr('performance.waitingForCounters')}</p>}
+    <div className={`performance-overview${details ? '' : ' summary-only'}`}>
+      <MetricCard label={tr('settings.cpuUsage')} icon={Cpu} value={percent(cpu)} metric={summary.cpu}
+        level={severity(cpu, thresholds.cpu)} meter={cpu ?? null}>
+        {cores && <span className="performance-note">{tr('common.logicalCpus')} · {number(cores.length, 0)}</span>}
+        {cpu === null && <p className="performance-note">{tr('performance.waitingForCounters')}</p>}
       </MetricCard>
-      <MetricCard label={tr('common.memory')} icon={MemoryStick} value={percent(memory?.percent)} metric={metrics.memory}
-        level={severity(current(metrics.memory)?.percent, thresholds.memory)} meter={memory?.percent ?? null}>
+      <MetricCard label={tr('common.memory')} icon={MemoryStick} value={percent(memory?.percent)} metric={summary.memory}
+        level={severity(memory?.percent, thresholds.memory)} meter={memory?.percent ?? null}>
         {memory && <CapacityNotes value={memory} />}
         {swap && <div className="performance-swap">
           {swap.totalBytes
             ? <><span>Swap <strong>{percent(swap.percent)}</strong></span><CapacityNotes value={swap} /></>
             : <span>{tr('performance.swapDisabled')}</span>}
         </div>}
-        <MetricNotice metric={metrics.swap} />
+        {details && <MetricNotice metric={details.swap} />}
       </MetricCard>
-      <MetricCard label={tr('performance.rootDisk')} icon={HardDrive} value={percent(root?.percent)} metric={metrics.mounts}
-        level={severity(current(metrics.mounts)?.find((mount) => mount.target === '/')?.percent, thresholds.disk)} meter={root?.percent ?? null}>
+      <MetricCard label={tr('performance.rootDisk')} icon={HardDrive} value={percent(root?.percent)} metric={summary.root}
+        level={severity(root?.percent, thresholds.disk)} meter={root?.percent ?? null}>
         {root && <CapacityNotes value={root} />}
-        {!root && current(metrics.mounts) && <p className="performance-note">{tr('performance.rootUnavailable')}</p>}
       </MetricCard>
-      <MetricCard label={tr('common.systemLoad')} icon={Activity} value={load ? number(load[0], 2) : '—'} metric={metrics.load}
+      {details && <MetricCard label={tr('common.systemLoad')} icon={Activity} value={load ? number(load[0], 2) : '—'} metric={details.load}
         level={severity(activeCores && currentLoad ? currentLoad[0] / activeCores : null, thresholds.loadPerCore)}>
         <span className="performance-note">{tr('common.loadWindow', { minutes: 1 })}</span>
         <dl className="performance-load">
@@ -93,23 +97,23 @@ export function PerformanceOverview({ metrics, thresholds }: Pick<PerformanceMon
             <dd>{load ? number(load[index + 1], 2) : '—'}</dd>
           </div>)}
         </dl>
-      </MetricCard>
+      </MetricCard>}
     </div>
-    {!!cpu?.logical.length && <section className="performance-card performance-core-card">
+    {!!(cores?.length || details?.cores?.error) && <section className="performance-card performance-core-card">
       <div className="performance-block-heading">
         <div>
           <h3>{tr('common.logicalCpus')}</h3>
           {hottest?.percent != null && <p className="performance-note">{tr('performance.busiestCpu', { cpu: hottest.id, usage: percent(hottest.percent) })}</p>}
         </div>
-        {cpu.logical.length > 16 && <button type="button" className="performance-control"
+        {cores && cores.length > 16 && <button type="button" className="performance-control"
           aria-expanded={allCores} onClick={() => setAllCores(!allCores)}>
-          {allCores ? tr('performance.fewerCores') : tr('performance.allCores', { count: cpu.logical.length })}
+          {allCores ? tr('performance.fewerCores') : tr('performance.allCores', { count: cores.length })}
         </button>}
       </div>
-      {metrics.cpu?.error && <MetricNotice metric={metrics.cpu} />}
-      <ul className="performance-cpu-list" aria-label={tr('common.logicalCpus')}>
-        {(allCores ? cpu.logical : cpu.logical.slice(0, 16)).map(({ id, percent: usage }) => {
-          const level = severity(metrics.cpu?.error ? null : usage, thresholds.cpu)
+      <MetricNotice metric={details?.cores} />
+      {cores && <ul className="performance-cpu-list" aria-label={tr('common.logicalCpus')}>
+        {(allCores ? cores : cores.slice(0, 16)).map(({ id, percent: usage }) => {
+          const level = severity(details?.cores?.error ? null : usage, thresholds.cpu)
           return <li key={id}>
             <span>CPU {id}</span>
             <Meter value={usage} level={level} />
@@ -117,7 +121,7 @@ export function PerformanceOverview({ metrics, thresholds }: Pick<PerformanceMon
             <ThresholdAlert level={level} />
           </li>
         })}
-      </ul>
+      </ul>}
     </section>}
   </>
 }

@@ -91,7 +91,6 @@ export default {
   "performance": {
     "live": "监控中",
     "partialFailure": "部分指标不可用",
-    "enableHint": "开启实时监控即可查看这台服务器的性能。",
     "rootDisk": "根分区",
     "rootUnavailable": "未报告根挂载点",
     "allCores": "展开全部 {{count}} 个核心",
@@ -107,9 +106,8 @@ export default {
     "pageCount": "第 {{page}} / {{total}} 页",
     "previousPage": "上一页",
     "nextPage": "下一页",
-    "monitorSwitch": "实时监控",
+    "monitorSwitch": "详细监控",
     "closePanel": "关闭监控面板",
-    "off": "此服务器的监控已关闭",
     "disconnected": "等待服务器连接",
     "waiting": "等待采样",
     "waitingForCounters": "等待下一次采样以计算变化率。",

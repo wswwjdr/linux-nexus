@@ -1,21 +1,26 @@
-import { LocalizedError, messageFromUnknown } from '../shared/i18n/messages'
+import { LocalizedError, messageFromUnknown, msg, type MessageValue } from '../shared/i18n/messages'
 import { DEFAULT_APP_SETTINGS } from '../shared/app-settings'
-import type { PerformanceMonitorState } from '../shared/types/performance'
+import type { PerformanceMonitorState, PerformanceReadings } from '../shared/types/performance'
 import { getMainWindow, type ActiveSession } from './runtime'
 import { runRemoteCommand } from './ssh-commands'
-import { calculatePerformanceMetrics, MOUNT_CAPACITY_COMMAND, parseMountCapacity, parsePerformanceSample, PERFORMANCE_COMMAND } from './performance-sampling'
+import {
+  calculatePerformanceMetrics, MOUNT_CAPACITY_COMMAND, parseMountCapacity, parsePerformanceSample,
+  PERFORMANCE_COMMAND, ROOT_CAPACITY_COMMAND, SUMMARY_COMMAND, type SampleResult,
+} from './performance-sampling'
 
 const COMMAND_TIMEOUT_MS = 4_500
 const MIN_MOUNT_INTERVAL_MS = 15_000
 const MAX_STDOUT_BYTES = 1024 * 1024
 const MAX_STDERR_BYTES = 4096
-const kernelMetrics = ['uptime', 'cpu', 'load', 'memory', 'swap', 'disks', 'network'] as const
-type Metrics = PerformanceMonitorState['metrics']
+const kernelDetails = ['uptime', 'cores', 'load', 'swap', 'disks', 'network'] as const
+type Summary = PerformanceMonitorState['summary']
+type Details = PerformanceMonitorState['details']
 type RawSample = ReturnType<typeof parsePerformanceSample>
 
 interface SamplingAttempt {
   session: ActiveSession
   controller: AbortController
+  collectDetails: boolean
 }
 
 interface SamplingLane {
@@ -29,7 +34,8 @@ interface ServerMonitor {
   connections: Set<ActiveSession>
   enabled: boolean
   previous: RawSample | null
-  metrics: Metrics
+  summary: Summary
+  details: Details
   lanes: SamplingLane[]
 }
 
@@ -46,7 +52,7 @@ function monitorFor(profileId: string): ServerMonitor {
   const existing = monitors.get(profileId)
   if (existing) return existing
   const monitor: ServerMonitor = {
-    profileId, connections: new Set(), enabled: false, previous: null, metrics: {},
+    profileId, connections: new Set(), enabled: false, previous: null, summary: {}, details: {},
     lanes: [{ kind: 'kernel' }, { kind: 'mounts' }],
   }
   monitors.set(profileId, monitor)
@@ -66,7 +72,8 @@ export function getPerformanceMonitorState(profileId: string): PerformanceMonito
     connected: Boolean(monitor?.connections.size),
     enabled: monitor?.enabled ?? false,
     sampling: monitor?.lanes.some((lane) => lane.attempt && !lane.attempt.controller.signal.aborted) ?? false,
-    metrics: monitor?.metrics ?? {},
+    summary: monitor?.summary ?? {},
+    details: monitor?.details ?? {},
   }
 }
 
@@ -98,7 +105,7 @@ function isCurrent(monitor: ServerMonitor, attempt: SamplingAttempt): boolean {
 }
 
 /**
- * Cancels sampling and resets the baseline for the next connection or run.
+ * Cancels both sampling lanes and resets the counter baseline for the next connection.
  * @param monitor Server whose sampling is being stopped.
  */
 function stopSampling(monitor: ServerMonitor): void {
@@ -131,22 +138,53 @@ function schedule(monitor: ServerMonitor, lane: SamplingLane): void {
  * @returns Whether a new request started.
  */
 function start(monitor: ServerMonitor, lane: SamplingLane): boolean {
-  if (!monitor.enabled || lane.attempt) return false
+  if (lane.attempt) return false
   const session = monitor.connections.values().next().value
   if (!session) return false
   clearTimeout(lane.timer)
   lane.timer = undefined
-  const attempt = { session, controller: new AbortController() }
+  const attempt = { session, controller: new AbortController(), collectDetails: monitor.enabled }
   lane.attempt = attempt
   void collect(monitor, lane, attempt).finally(() => {
-    // Wait for cancellation to settle before reusing the lane, even after a rapid re-enable.
+    // Each lane keeps one in-flight request, including during a mode change or connection handoff.
     lane.attempt = undefined
-    if (monitors.get(monitor.profileId) !== monitor || !monitor.enabled || !monitor.connections.size) return
-    if (isCurrent(monitor, attempt)) schedule(monitor, lane)
+    if (monitors.get(monitor.profileId) !== monitor || !monitor.connections.size) return
+    if (isCurrent(monitor, attempt) && attempt.collectDetails === monitor.enabled) schedule(monitor, lane)
     else start(monitor, lane)
     publish(monitor.profileId)
   })
   return true
+}
+
+/**
+ * Merges a sample into existing readings, retaining each metric's last good value on failure.
+ * @param readings Previously published readings.
+ * @param results Outcomes for the sampled subset of metrics.
+ * @param sampledAt Timestamp for successful results, in milliseconds since the Unix epoch.
+ * @returns An updated snapshot of the readings.
+ */
+function mergeReadings<T>(readings: PerformanceReadings<T>, results: { [K in keyof T]?: SampleResult<T[K]> }, sampledAt: number): PerformanceReadings<T> {
+  const next = { ...readings }
+  for (const key of Object.keys(results) as (keyof T)[]) {
+    const result = results[key]!
+    next[key] = result.error === undefined
+      ? { latest: { sampledAt, value: result.value }, error: null }
+      : { latest: readings[key]?.latest ?? null, error: result.error }
+  }
+  return next
+}
+
+/**
+ * Records a command failure for every metric served by that command.
+ * @param readings Previously published readings.
+ * @param keys Metrics served by the failed command.
+ * @param error Localized diagnostic or raw SSH error.
+ * @returns An updated snapshot retaining previous successful readings.
+ */
+function markFailure<T>(readings: PerformanceReadings<T>, keys: readonly (keyof T)[], error: MessageValue): PerformanceReadings<T> {
+  const next = { ...readings }
+  for (const key of keys) next[key] = { latest: readings[key]?.latest ?? null, error }
+  return next
 }
 
 /**
@@ -170,54 +208,48 @@ function startSampling(monitor: ServerMonitor): boolean {
  * @returns A promise that resolves after applying or discarding the result.
  */
 async function collect(monitor: ServerMonitor, lane: SamplingLane, attempt: SamplingAttempt): Promise<void> {
-  const { session, controller } = attempt
-  const keys = lane.kind === 'mounts' ? ['mounts'] as const : kernelMetrics
+  const { session, controller, collectDetails } = attempt
+  const command = lane.kind === 'mounts'
+    ? (collectDetails ? MOUNT_CAPACITY_COMMAND : ROOT_CAPACITY_COMMAND)
+    : (collectDetails ? PERFORMANCE_COMMAND : SUMMARY_COMMAND)
   try {
-    const result = await runRemoteCommand(session.client,
-      lane.kind === 'mounts' ? MOUNT_CAPACITY_COMMAND : PERFORMANCE_COMMAND, [], {
-        signal: controller.signal, timeoutMs: COMMAND_TIMEOUT_MS, maxStdoutBytes: MAX_STDOUT_BYTES, maxStderrBytes: MAX_STDERR_BYTES,
-      })
+    const result = await runRemoteCommand(session.client, command, [], {
+      signal: controller.signal, timeoutMs: COMMAND_TIMEOUT_MS, maxStdoutBytes: MAX_STDOUT_BYTES, maxStderrBytes: MAX_STDERR_BYTES,
+    })
     if (!isCurrent(monitor, attempt)) return
     const output = result.stdout.toString('utf8')
     const sampledAt = Date.now()
     if (lane.kind === 'mounts') {
-      monitor.metrics = { ...monitor.metrics, mounts: { latest: { sampledAt, value: parseMountCapacity(output) }, error: null } }
+      const mounts = parseMountCapacity(output)
+      const root = mounts.find((mount) => mount.target === '/')
+      monitor.summary = mergeReadings(monitor.summary, { root: root ? { value: root } : { error: msg('performance.rootUnavailable') } }, sampledAt)
+      if (collectDetails) monitor.details = mergeReadings(monitor.details, { mounts: { value: mounts } }, sampledAt)
       return
     }
-    const raw = parsePerformanceSample(output)
+    const raw = parsePerformanceSample(output, collectDetails)
     const values = calculatePerformanceMetrics(raw, monitor.previous)
-    const metrics = { ...monitor.metrics }
-
-    /**
-     * Applies the result, retaining its last good value if the source failed.
-     * @param key Metric to update.
-     */
-    function update<K extends keyof typeof values>(key: K): void {
-      const result = values[key]
-      const metric = result.value === undefined
-        ? { latest: metrics[key]?.latest ?? null, error: result.error }
-        : { latest: { sampledAt, value: result.value }, error: null }
-      Object.assign(metrics, { [key]: metric })
-    }
-
-    for (const key of kernelMetrics) update(key)
+    monitor.summary = mergeReadings(monitor.summary, values.summary, sampledAt)
+    if (values.details) monitor.details = mergeReadings(monitor.details, values.details, sampledAt)
     monitor.previous = raw
-    monitor.metrics = metrics
   } catch (error) {
     if (!isCurrent(monitor, attempt)) return
     if (!(error instanceof LocalizedError)) {
       console.error('Performance sampling failed', error)
     }
-    if (lane.kind === 'kernel') monitor.previous = null
     const message = messageFromUnknown(error)
-    const metrics = { ...monitor.metrics }
-    for (const key of keys) Object.assign(metrics, { [key]: { latest: metrics[key]?.latest ?? null, error: message } })
-    monitor.metrics = metrics
+    if (lane.kind === 'mounts') {
+      monitor.summary = markFailure(monitor.summary, ['root'], message)
+      if (collectDetails) monitor.details = markFailure(monitor.details, ['mounts'], message)
+    } else {
+      monitor.previous = null
+      monitor.summary = markFailure(monitor.summary, ['cpu', 'memory'], message)
+      if (collectDetails) monitor.details = markFailure(monitor.details, kernelDetails, message)
+    }
   }
 }
 
 /**
- * Registers a live connection and resumes enabled monitoring on the first connection.
+ * Registers a live connection and starts monitoring on the first connection.
  * @param session Connected SSH session to register.
  */
 export function registerPerformanceConnection(session: ActiveSession): void {
@@ -240,30 +272,36 @@ export function unregisterPerformanceConnection(session: ActiveSession): void {
   if (!monitor.connections.delete(session) || samplingConnection !== session) return
   stopSampling(monitor)
   if (monitor.connections.size) startSampling(monitor)
-  else monitor.metrics = {}
+  else {
+    monitor.summary = {}
+    monitor.details = {}
+  }
   publish(monitor.profileId)
 }
 
 /**
- * Sets a server's shared switch and starts or stops its sampling.
+ * Sets a server's shared detail switch and switches its samplers to the requested mode.
  * @param profileId Server configuration ID.
- * @param enabled Desired switch value.
+ * @param enabled Whether to include detailed metrics in subsequent samples.
  * @returns The updated server snapshot.
  */
 export function setPerformanceMonitorEnabled(profileId: string, enabled: boolean): PerformanceMonitorState {
   const monitor = monitorFor(profileId)
   if (monitor.enabled === enabled) return getPerformanceMonitorState(profileId)
   monitor.enabled = enabled
-  if (enabled) startSampling(monitor)
-  else {
-    stopSampling(monitor)
-    monitor.metrics = {}
+  if (!enabled) {
+    monitor.details = {}
+    if (monitor.previous) monitor.previous = { summary: monitor.previous.summary }
+    for (const lane of monitor.lanes) {
+      if (lane.attempt?.collectDetails) lane.attempt.controller.abort()
+    }
   }
+  startSampling(monitor)
   return publish(profileId)
 }
 
 /**
- * Requests fresh readings for an enabled server, reusing pending work.
+ * Requests fresh readings in the current mode, reusing pending work.
  * @param profileId Server configuration ID.
  */
 export function refreshPerformanceMonitor(profileId: string): void {

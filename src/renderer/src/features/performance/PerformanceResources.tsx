@@ -34,7 +34,7 @@ interface ResourceView {
  * @param thresholds Configured utilization thresholds.
  * @returns Table columns, rows and source status.
  */
-function resourceView(kind: ResourceKind, metrics: PerformanceMonitorState['metrics'], thresholds: PerformanceThresholds): ResourceView {
+function resourceView(kind: ResourceKind, metrics: PerformanceMonitorState['details'], thresholds: PerformanceThresholds): ResourceView {
   if (kind === 'mounts') {
     const metric = metrics.mounts
     const mounts = metric?.latest?.value ?? []
@@ -172,7 +172,7 @@ function ResourcePanel({ kind, view }: { kind: ResourceKind; view: ResourceView 
  * @param props Metric snapshots and utilization thresholds.
  * @returns Resource browser with one active table panel.
  */
-export function PerformanceResources({ metrics, thresholds }: Pick<PerformanceMonitorState, 'metrics'> & { thresholds: PerformanceThresholds }) {
+export function PerformanceResources({ details, thresholds }: Pick<PerformanceMonitorState, 'details'> & { thresholds: PerformanceThresholds }) {
   const [active, setActive] = useState(0)
   const id = useId()
   const kind = tabs[active].id
@@ -207,7 +207,7 @@ export function PerformanceResources({ metrics, thresholds }: Pick<PerformanceMo
       </div>
     </div>
     <div className="performance-tabpanel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${kind}`} tabIndex={0}>
-      <ResourcePanel key={kind} kind={kind} view={resourceView(kind, metrics, thresholds)} />
+      <ResourcePanel key={kind} kind={kind} view={resourceView(kind, details, thresholds)} />
     </div>
   </section>
 }

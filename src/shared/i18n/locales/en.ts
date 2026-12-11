@@ -91,7 +91,6 @@ export default {
   "performance": {
     "live": "Live",
     "partialFailure": "Some metrics unavailable",
-    "enableHint": "Turn on live monitoring to view this server’s performance.",
     "rootDisk": "Root filesystem",
     "rootUnavailable": "Root mount not reported",
     "allCores": "Show all {{count}} cores",
@@ -107,9 +106,8 @@ export default {
     "pageCount": "Page {{page}} of {{total}}",
     "previousPage": "Previous page",
     "nextPage": "Next page",
-    "monitorSwitch": "Live monitoring",
+    "monitorSwitch": "Detailed monitoring",
     "closePanel": "Close monitoring panel",
-    "off": "Monitoring is off for this server",
     "disconnected": "Waiting for a server connection",
     "waiting": "Waiting for sample",
     "waitingForCounters": "Waiting for another sample to calculate rates.",

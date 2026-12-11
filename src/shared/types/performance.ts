@@ -11,9 +11,9 @@ export interface PerformanceThresholds {
   loadPerCore: PerformanceThreshold
 }
 
-export interface CpuUsage {
+export interface LogicalCpuUsage {
+  id: number
   percent: number | null
-  logical: { id: number; percent: number | null }[]
 }
 
 export interface ResourceCapacity {
@@ -43,9 +43,14 @@ export interface NetworkActivity {
   transmitBytesPerSecond: number | null
 }
 
-export interface PerformanceMetricValues {
-  cpu: CpuUsage
+export interface PerformanceSummaryValues {
+  cpu: number | null
   memory: ResourceCapacity
+  root: MountUsage
+}
+
+export interface PerformanceDetailValues {
+  cores: LogicalCpuUsage[]
   swap: ResourceCapacity
   load: [number, number, number]
   uptime: number
@@ -63,7 +68,11 @@ export interface PerformanceMonitorState {
   profileId: string
   connected: boolean
   version: number
+  /** Whether to sample details for this server. */
   enabled: boolean
   sampling: boolean
-  metrics: { [K in keyof PerformanceMetricValues]?: PerformanceMetric<PerformanceMetricValues[K]> }
+  summary: PerformanceReadings<PerformanceSummaryValues>
+  details: PerformanceReadings<PerformanceDetailValues>
 }
+
+export type PerformanceReadings<T> = { [K in keyof T]?: PerformanceMetric<T[K]> }

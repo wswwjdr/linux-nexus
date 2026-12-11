@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useId, useRef } from 'react'
 import { Gauge, RefreshCw, X } from 'lucide-react'
-import { tr } from '@shared/i18n/messages'
+import { renderMessage, tr } from '@shared/i18n/messages'
 import type { PerformanceMonitorState, PerformanceThresholds } from '@shared/types'
 import { PerformanceOverview } from '@/features/performance/PerformanceOverview'
 import { PerformanceResources } from '@/features/performance/PerformanceResources'
@@ -28,30 +28,34 @@ export default function PerformanceMonitor({ state, thresholds, open, onOpenChan
   const summaryRef = useRef<HTMLButtonElement>(null)
   const switchRef = useRef<HTMLInputElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const tooltipId = useId()
   const enabled = state?.enabled ?? false
-  const metrics = state?.metrics ?? {}
-  const cpu = current(metrics.cpu)
-  const memory = current(metrics.memory)
-  const root = current(metrics.mounts)?.find((mount) => mount.target === '/')
-  const load = current(metrics.load)
-  const uptimeSeconds = current(metrics.uptime)
+  const summary = state?.summary ?? {}
+  const details = state?.details ?? {}
+  const cpu = current(summary.cpu)
+  const memory = current(summary.memory)?.percent
+  const root = current(summary.root)?.percent
+  const uptimeSeconds = current(details.uptime)
   const statuses = [
-    severity(cpu?.percent, thresholds.cpu), severity(memory?.percent, thresholds.memory),
-    severity(root?.percent, thresholds.disk), severity(cpu?.logical.length && load ? load[0] / cpu.logical.length : null, thresholds.loadPerCore),
+    severity(cpu, thresholds.cpu), severity(memory, thresholds.memory), severity(root, thresholds.disk),
   ]
-  const level = enabled ? (['critical', 'warning', 'normal'] as const).find((status) => statuses.includes(status)) ?? 'unavailable' : 'unavailable'
-  const samples = Object.values(metrics)
-  const latestAt = Math.max(0, ...samples.map((metric) => metric.error ? 0 : metric.latest?.sampledAt ?? 0))
-  const hasErrors = samples.some((metric) => metric.error)
+  const level = (['critical', 'warning', 'normal'] as const).find((status) => statuses.includes(status)) ?? 'unavailable'
+  const readings = [
+    { label: 'CPU', value: cpu, error: summary.cpu?.error },
+    { label: tr('common.memory'), value: memory, error: summary.memory?.error },
+    { label: tr('common.disk'), value: root, error: summary.root?.error },
+  ]
+  const errors = readings.flatMap(({ label, error }) => error ? [{ label, message: renderMessage(error) }] : [])
   let statusText: string
   if (!state) statusText = tr('performance.waiting')
   else if (!state.connected) statusText = tr('performance.disconnected')
-  else if (!enabled) statusText = tr('performance.off')
-  else if (state.sampling) statusText = tr('common.readingServerMetrics')
-  else if (hasErrors) statusText = tr(latestAt ? 'performance.partialFailure' : 'common.samplingFailedRetryingAutomatically')
-  else statusText = tr(latestAt ? 'performance.live' : 'performance.waiting')
+  else if (errors.length === readings.length) statusText = tr('common.samplingFailedRetryingAutomatically')
+  else if (errors.length) statusText = tr('performance.partialFailure')
+  else if (level !== 'unavailable') statusText = tr('performance.live')
+  else statusText = tr(state.sampling ? 'common.readingServerMetrics' : 'performance.waiting')
   const summaryLabel = level === 'critical' ? tr('common.serverPerformanceMetricsAreCriticallyHigh')
     : level === 'warning' ? tr('common.serverPerformanceMetricsAreElevated') : statusText
+  const hasTooltip = errors.length > 0 && 'interestForElement' in window.HTMLButtonElement.prototype
 
   /**
    * Closes the dashboard and restores focus to its toolbar entry.
@@ -109,13 +113,17 @@ export default function PerformanceMonitor({ state, thresholds, open, onOpenChan
 
   return <div className="performance-monitor" ref={rootRef}>
     <button ref={summaryRef} type="button" className={`performance-summary-button ${level}`}
-      aria-label={tr('common.cpuMemoryDisk', { summaryLabel, value2: percent(cpu?.percent), value3: percent(memory?.percent), value4: percent(root?.percent) })}
-      aria-expanded={open} aria-haspopup="dialog" title={summaryLabel} onClick={() => onOpenChange(!open)}>
+      aria-label={tr('common.cpuMemoryDisk', { summaryLabel, value2: percent(cpu), value3: percent(memory), value4: percent(root) })}
+      aria-expanded={open} aria-haspopup="dialog" aria-describedby={errors.length ? tooltipId : undefined}
+      {...(hasTooltip ? { interestfor: tooltipId } : {})}
+      title={hasTooltip ? undefined : errors.length ? errors.map(({ label, message }) => `${label} · ${message}`).join('\n') : summaryLabel}
+      onClick={() => onOpenChange(!open)}>
       <Gauge size={15} aria-hidden="true" />
-      <span className="performance-summary-item"><small>CPU</small>{percent(cpu?.percent)}</span>
-      <span className="performance-summary-item"><small>{tr('common.memory')}</small>{percent(memory?.percent)}</span>
-      <span className="performance-summary-item"><small>{tr('common.disk')}</small>{percent(root?.percent)}</span>
+      {readings.map(({ label, value }) => <span key={label} className="performance-summary-item"><small>{label}</small>{percent(value)}</span>)}
     </button>
+    {!!errors.length && <div id={tooltipId} className="performance-summary-tooltip" role="tooltip" popover="hint">
+      {errors.map(({ label, message }) => <div key={label}><strong>{label}</strong> · {message}</div>)}
+    </div>}
     {open && <section className="performance-popover" role="dialog" aria-label={tr('common.serverPerformanceMonitoring')}>
       <header className="performance-popover-header">
         <div className="performance-title">
@@ -134,7 +142,7 @@ export default function PerformanceMonitor({ state, thresholds, open, onOpenChan
             {tr('performance.monitorSwitch')}
           </label>
           <button type="button" className="icon-button subtle" title={tr('common.refreshNow')} aria-label={tr('common.refreshPerformanceMetricsNow')}
-            disabled={!enabled || !state?.connected} onClick={onRefresh}>
+            disabled={!state?.connected} onClick={onRefresh}>
             <RefreshCw className={state?.sampling ? 'spin' : ''} size={16} aria-hidden="true" />
           </button>
           <button ref={closeRef} type="button" className="icon-button subtle" title={tr('performance.closePanel')}
@@ -144,13 +152,13 @@ export default function PerformanceMonitor({ state, thresholds, open, onOpenChan
         </div>
       </header>
       <div className="performance-body">
-        {enabled && state?.connected ? <>
-          {metrics.uptime?.error && <MetricNotice metric={metrics.uptime} />}
-          <PerformanceOverview metrics={metrics} thresholds={thresholds} />
-          <PerformanceResources metrics={metrics} thresholds={thresholds} />
+        {state?.connected ? <>
+          {enabled && details.uptime?.error && <MetricNotice metric={details.uptime} />}
+          <PerformanceOverview summary={summary} details={enabled ? details : undefined} thresholds={thresholds} />
+          {enabled && <PerformanceResources details={details} thresholds={thresholds} />}
         </> : <div className="performance-empty">
           <Gauge size={28} aria-hidden="true" />
-          <p>{state?.connected ? tr('performance.enableHint') : statusText}</p>
+          <p>{statusText}</p>
         </div>}
       </div>
     </section>}

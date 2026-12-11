@@ -16,6 +16,16 @@
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .performance-summary-item small { color: var(--text-secondary); font-size: 9px; }
+.performance-summary-tooltip {
+  max-inline-size: min(360px, calc(100vw - 24px)); padding: 8px 10px; overflow-wrap: anywhere;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-raised);
+  color: var(--text-primary); box-shadow: var(--shadow-dialog); font-size: 12px;
+}
+@supports (position-area: block-end) {
+  .performance-summary-tooltip {
+    inset: auto; margin: 0; position-area: block-end span-inline-start; position-try-fallbacks: flip-inline, flip-block;
+  }
+}
 
 .performance-popover {
   position: fixed; z-index: 8; top: 58px; right: 16px;
@@ -60,7 +70,8 @@
 }
 .performance-empty { display: grid; justify-items: center; gap: 8px; padding: 30px 10px; color: var(--text-secondary); text-align: center; }
 .performance-empty p { margin: 0; }
-.performance-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.performance-overview { --performance-columns: 4; display: grid; grid-template-columns: repeat(var(--performance-columns), minmax(0, 1fr)); gap: 12px; }
+.performance-overview:where(.summary-only) { --performance-columns: 3; }
 .performance-card {
   min-width: 0; display: grid; align-content: start; gap: 7px; padding: 12px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--surface-raised);
