@@ -10,7 +10,7 @@ import FileContextMenu from '../files/FileContextMenu'
 import ServerList from '../../components/ServerList'
 import FileTaskCenterPanel from '../../components/FileTaskCenterPanel'
 import TerminalSessionView from '../../components/TerminalSessionView'
-import type { FileTaskSnapshot, FileTypeExtensions, PasteStrategy, RemoteEntry, ServerProfile, SplitTerminalOrientation, TransferChildSnapshot } from '@shared/types'
+import type { FileTaskSnapshot, FileTypeExtensions, PasteStrategy, RemoteEntry, ServerProfile, TransferChildSnapshot } from '@shared/types'
 import type { RemoteClipboardState } from '../files/FileClipboardBar'
 import type {
   BrowserContextMenu,
@@ -58,7 +58,6 @@ interface SessionWorkspaceState {
   scriptExecutionDialogs: ReadonlyMap<string, ScriptExecutionDialogState>
   fileTypeExtensions: FileTypeExtensions
   sshCopyOnSelect: boolean
-  splitTerminalDefaultOrientation: SplitTerminalOrientation
   fileTasks: FileTaskSnapshot[]
   taskPanelOpen: boolean
   expandedFolderIds: string[]
@@ -120,7 +119,6 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     sort, sortedEntries, clipboard, canPasteRemote, cutPaths, highlightedPath,
     sessionContextMenu, browserContextMenu, searchOpenSessionIds,
     scriptCommandDialogs, scriptExecutionDialogs, fileTypeExtensions, sshCopyOnSelect,
-    splitTerminalDefaultOrientation,
     fileTasks, taskPanelOpen, expandedFolderIds, childrenByTaskId,
   } = state
   const { duplicateSession, reconnectSession, closeSplitTerminal, navigate } = actions.sessions
@@ -171,7 +169,7 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     .flatMap((terminalSession) => {
       const host = sessions.find((candidate) => candidate.id === terminalSession.hostSessionId && candidate.kind === 'files')
       if (!host) return []
-      const orientation = host.splitTerminalOrientation ?? splitTerminalDefaultOrientation
+      const orientation = terminalSession.splitTerminalOrientation ?? 'bottom'
       const hostIdentity = host.fileIdentity ?? 'login'
       const terminalIdentity = terminalSession.terminalIdentity ?? 'login'
       const identityMismatch = host.status === 'connected' && hostIdentity !== terminalIdentity
@@ -182,7 +180,7 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
         orientation,
         active: activeSessionId === host.id && host.status === 'connected',
         identityMismatch,
-        onToggleOrientation: () => patchSession(host.id, {
+        onToggleOrientation: () => patchSession(terminalSession.id, {
           splitTerminalOrientation: orientation === 'bottom' ? 'right' : 'bottom',
         }),
         onClose: () => closeSplitTerminal(host.id),

@@ -1,6 +1,6 @@
 import { type MessageValue, msg, tr } from '@shared/i18n/messages'
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type { FileIdentity, ServerProfile, SessionCloseGuard, SessionKind, StartupConnection, TrustHostKeyInput } from '@shared/types'
+import type { FileIdentity, ServerProfile, SessionCloseGuard, SessionKind, SplitTerminalOrientation, StartupConnection, TrustHostKeyInput } from '@shared/types'
 import type { PendingHostKey, RecentConnection, SessionTab, BrowserContextMenu, DirectoryLoadOptions } from '@/app-types'
 import type { SessionFileWorkspaceActions } from '@/features/files/FileSessionWorkspace'
 import type { ToastNotice } from '@/GlobalToast'
@@ -26,6 +26,7 @@ interface UseSessionOperationsOptions {
   activeSessionId: string | null
   activeSession: SessionTab | null
   viewModeDefault: SessionTab['viewMode']
+  splitTerminalDefaultOrientation: SplitTerminalOrientation
   pendingHostKey: PendingHostKey | null
   startupConnection: StartupConnection | null
   profileDataLoaded: boolean
@@ -57,6 +58,7 @@ export function useSessionOperations({
   activeSessionId,
   activeSession,
   viewModeDefault,
+  splitTerminalDefaultOrientation,
   pendingHostKey,
   startupConnection,
   profileDataLoaded,
@@ -313,6 +315,7 @@ export function useSessionOperations({
       kind: 'terminal',
       hostSessionId: host.id,
       terminalIdentity,
+      splitTerminalOrientation: splitTerminalDefaultOrientation,
       status: 'connecting',
       currentPath: '',
       startPath: host.currentPath || '/',

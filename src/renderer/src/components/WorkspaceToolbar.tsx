@@ -8,12 +8,13 @@ import {
   FolderUp,
   LoaderCircle,
   PanelBottom,
+  PanelRight,
   RefreshCw,
   Search,
   Shield,
   Terminal,
 } from 'lucide-react'
-import type { PerformanceMonitorState, PerformanceThresholds, ServerProfile } from '@shared/types'
+import type { PerformanceMonitorState, PerformanceThresholds, ServerProfile, SplitTerminalOrientation } from '@shared/types'
 import type { AssistantTurn } from '@shared/types/assistant'
 import type { SessionTab } from '@/app-types'
 import type { useFileTasks } from '@/hooks/useFileTasks'
@@ -30,6 +31,7 @@ interface WorkspaceToolbarProps {
   assistantOpen: boolean
   assistantStatus?: AssistantTurn['status'] | 'question' | 'pending'
   splitTerminalOpen: boolean
+  splitTerminalOrientation: SplitTerminalOrientation
   rootRequest: {
     sessionId: string
     phase: 'entering' | 'password' | 'verifying' | 'leaving'
@@ -70,6 +72,7 @@ export default function WorkspaceToolbar({
   assistantOpen,
   assistantStatus,
   splitTerminalOpen,
+  splitTerminalOrientation,
   rootRequest,
   fileTasks,
   performanceState,
@@ -193,7 +196,7 @@ export default function WorkspaceToolbar({
               disabled={rootRequest?.sessionId === connectedSessionId}
               onClick={onToggleSplitTerminal}
             >
-              <PanelBottom size={15} />
+              {splitTerminalOrientation === 'right' ? <PanelRight size={15} /> : <PanelBottom size={15} />}
             </button>
             <button
               type="button"

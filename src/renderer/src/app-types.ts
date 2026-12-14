@@ -44,6 +44,7 @@ export interface SessionTab {
   /** The effective login identity a terminal session was launched with. */
   terminalIdentity?: FileIdentity
   assistantOpen?: boolean
+  /** Dock orientation owned by an embedded split terminal session; snapshotted from settings on open. */
   splitTerminalOrientation?: SplitTerminalOrientation
   status: 'connecting' | 'connected' | 'disconnected' | 'awaiting-trust'
   currentPath: string

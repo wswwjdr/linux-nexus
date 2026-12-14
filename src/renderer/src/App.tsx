@@ -555,6 +555,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     activeSessionId,
     activeSession,
     viewModeDefault,
+    splitTerminalDefaultOrientation: preferences.settings.general.splitTerminalOrientation,
     pendingHostKey,
     startupConnection,
     profileDataLoaded,
@@ -715,6 +716,10 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     )
   }
 
+  const activeSplitTerminal = activeSession?.kind === 'files'
+    ? sessions.find((candidate) => candidate.kind === 'terminal' && candidate.hostSessionId === activeSession.id) ?? null
+    : null
+
   return (
     <div className={'app-shell' + (modalOpen ? ' modal-open' : '')} onAuxClick={(event) => {
       if (event.button !== 3 && event.button !== 4) return
@@ -752,10 +757,10 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
           searchOpen={searchOpen}
           assistantOpen={assistantOpen}
           assistantStatus={assistantStatus}
-          splitTerminalOpen={Boolean(
-            activeSession?.kind === 'files'
-              && sessions.some((candidate) => candidate.hostSessionId === activeSession.id),
-          )}
+          splitTerminalOpen={Boolean(activeSplitTerminal)}
+          splitTerminalOrientation={
+            activeSplitTerminal?.splitTerminalOrientation ?? preferences.settings.general.splitTerminalOrientation
+          }
           rootRequest={rootRequest}
           fileTasks={fileTasks}
           performanceState={performanceMonitorState}
@@ -823,7 +828,6 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             scriptExecutionDialogs,
             fileTypeExtensions,
             sshCopyOnSelect: preferences.settings.general.sshCopyOnSelect,
-            splitTerminalDefaultOrientation: preferences.settings.general.splitTerminalOrientation,
             fileTasks: fileTasks.serverTasks,
             taskPanelOpen: fileTasks.panelOpen,
             expandedFolderIds: fileTasks.expandedFolderIds,
