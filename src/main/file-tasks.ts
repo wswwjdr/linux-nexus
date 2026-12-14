@@ -573,18 +573,6 @@ export function cancelAllFileTasks(profileId: string): number {
   return count
 }
 
-export function retryFileTask(taskId: string): boolean {
-  return transferQueueEngine.retryEntry(taskId)
-}
-
-export function retryFileTaskChild(taskId: string, childId: string): boolean {
-  return transferQueueEngine.retryChild(taskId, childId)
-}
-
-export function retryFailedFileTasks(profileId: string): number {
-  return transferQueueEngine.retryFailedForProfile(profileId)
-}
-
 export function dismissFileTask(taskId: string): boolean {
   if (transferQueueEngine.hasEntry(taskId)) {
     expandedFolderIds.delete(taskId)

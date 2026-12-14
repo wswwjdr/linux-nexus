@@ -34,7 +34,6 @@ export interface TransferChildSnapshot {
   totalBytes: number
   bytesPerSecond: number
   error?: MessageValue
-  canRetry: boolean
 }
 
 export interface FileTaskCurrentItem {
@@ -73,7 +72,6 @@ export interface FileTaskSnapshot {
   failures: FileTaskFailure[]
   error?: MessageValue
   cancelUncertain?: boolean
-  canRetry?: boolean
   childCount?: number
 }
 

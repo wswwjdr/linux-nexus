@@ -20,7 +20,6 @@ import {
   Minimize2,
   Minus,
   OctagonX,
-  RotateCcw,
   Scissors,
   Trash2,
   Upload,
@@ -51,9 +50,6 @@ interface FileTaskCenterPanelProps {
   onCancel: (taskId: string) => void
   onCancelChild?: (taskId: string, childId: string) => void
   onCancelAll?: () => void
-  onRetry?: (taskId: string) => void
-  onRetryChild?: (taskId: string, childId: string) => void
-  onRetryFailed?: () => void
   onToggleFolderChildren?: (taskId: string) => void
   onDismiss: (taskId: string) => void
   onClearFinished: () => void
@@ -161,12 +157,10 @@ function FolderChildRow({
   taskId,
   child,
   onCancelChild,
-  onRetryChild,
 }: {
   taskId: string
   child: TransferChildSnapshot
   onCancelChild?: (taskId: string, childId: string) => void
-  onRetryChild?: (taskId: string, childId: string) => void
 }) {
   const tone = childTone(child.phase)
   const percent = child.phase === 'completed'
@@ -227,17 +221,6 @@ function FolderChildRow({
             <X size={12} />
           </button>
         )}
-        {child.canRetry && onRetryChild && (
-          <button
-            type="button"
-            className="icon-button subtle"
-            title={tr('tasks.retryChild')}
-            aria-label={tr('tasks.retryChild')}
-            onClick={() => onRetryChild(taskId, child.id)}
-          >
-            <RotateCcw size={12} />
-          </button>
-        )}
       </div>
     </div>
   )
@@ -247,12 +230,10 @@ function FolderChildrenList({
   taskId,
   childrenItems,
   onCancelChild,
-  onRetryChild,
 }: {
   taskId: string
   childrenItems: TransferChildSnapshot[]
   onCancelChild?: (taskId: string, childId: string) => void
-  onRetryChild?: (taskId: string, childId: string) => void
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const shouldVirtualize = childrenItems.length > VIRTUALIZE_CHILDREN_THRESHOLD
@@ -273,7 +254,6 @@ function FolderChildrenList({
             taskId={taskId}
             child={child}
             onCancelChild={onCancelChild}
-            onRetryChild={onRetryChild}
           />
         ))}
       </div>
@@ -300,7 +280,6 @@ function FolderChildrenList({
                 taskId={taskId}
                 child={child}
                 onCancelChild={onCancelChild}
-                onRetryChild={onRetryChild}
               />
             </div>
           )
@@ -319,8 +298,6 @@ function FileTaskCard({
   onToggleFolderChildren,
   onCancel,
   onCancelChild,
-  onRetry,
-  onRetryChild,
   onDismiss,
 }: {
   task: FileTaskSnapshot
@@ -331,8 +308,6 @@ function FileTaskCard({
   onToggleFolderChildren?: (taskId: string) => void
   onCancel: (taskId: string) => void
   onCancelChild?: (taskId: string, childId: string) => void
-  onRetry?: (taskId: string) => void
-  onRetryChild?: (taskId: string, childId: string) => void
   onDismiss: (taskId: string) => void
 }) {
   const tone = cardTone(task)
@@ -374,17 +349,6 @@ function FileTaskCard({
           )}
         </div>
         <div className="file-task-actions">
-          {task.canRetry && onRetry && (
-            <button
-              type="button"
-              className="icon-button subtle"
-              title={isFolderTransfer && task.phase === 'completed-with-errors' ? tr('tasks.retryFailedItems') : tr('tasks.retryTask')}
-              aria-label={isFolderTransfer && task.phase === 'completed-with-errors' ? tr('tasks.retryFailedItems') : tr('tasks.retryTask')}
-              onClick={() => onRetry(task.id)}
-            >
-              <RotateCcw size={14} />
-            </button>
-          )}
           <button
             type="button"
             className="icon-button subtle"
@@ -507,7 +471,6 @@ function FileTaskCard({
                   taskId={task.id}
                   childrenItems={folderChildren}
                   onCancelChild={onCancelChild}
-                  onRetryChild={onRetryChild}
                 />
               )}
             </div>
@@ -553,9 +516,6 @@ export default function FileTaskCenterPanel({
   onCancel,
   onCancelChild,
   onCancelAll,
-  onRetry,
-  onRetryChild,
-  onRetryFailed,
   onToggleFolderChildren,
   onDismiss,
   onClearFinished,
@@ -574,7 +534,6 @@ export default function FileTaskCenterPanel({
   const queuedCount = tasks.filter((task) => task.phase === 'queued').length
   const issueCount = tasks.filter(isFileTaskIssue).length
   const hasActiveOrQueued = activeCount > 0 || queuedCount > 0
-  const hasRetryable = tasks.some((task) => task.canRetry)
   const hasFinished = tasks.some((task) => !isFileTaskActive(task))
   const totalSpeed = tasks.reduce((sum, task) => sum + (task.phase === 'running' ? (task.bytesPerSecond ?? 0) : 0), 0)
 
@@ -606,17 +565,6 @@ export default function FileTaskCenterPanel({
           {summaryParts.length > 0 && <span>{summaryParts.join(' · ')}</span>}
         </div>
         <div className="file-task-panel-tools">
-          {hasRetryable && onRetryFailed && (
-            <button
-              type="button"
-              className="icon-button subtle"
-              title={tr('tasks.retryAllFailed')}
-              aria-label={tr('tasks.retryAllFailed')}
-              onClick={onRetryFailed}
-            >
-              <RotateCcw size={14} />
-            </button>
-          )}
           {hasActiveOrQueued && onCancelAll && (
             <button
               type="button"
@@ -677,8 +625,6 @@ export default function FileTaskCenterPanel({
               onToggleFolderChildren={onToggleFolderChildren}
               onCancel={onCancel}
               onCancelChild={onCancelChild}
-              onRetry={onRetry}
-              onRetryChild={onRetryChild}
               onDismiss={onDismiss}
             />
           ))}
@@ -707,8 +653,6 @@ export default function FileTaskCenterPanel({
                       onToggleFolderChildren={onToggleFolderChildren}
                       onCancel={onCancel}
                       onCancelChild={onCancelChild}
-                      onRetry={onRetry}
-                      onRetryChild={onRetryChild}
                       onDismiss={onDismiss}
                     />
                   ))}

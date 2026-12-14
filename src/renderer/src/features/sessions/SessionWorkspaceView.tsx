@@ -90,9 +90,6 @@ interface SessionWorkspaceActions {
   onCancelTask: (taskId: string) => void
   onCancelTaskChild: (taskId: string, childId: string) => void
   onCancelAllTasks: () => void
-  onRetryTask: (taskId: string) => void
-  onRetryTaskChild: (taskId: string, childId: string) => void
-  onRetryFailedTasks: () => void
   onToggleFolderChildren: (taskId: string) => void
   onDismissTask: (taskId: string) => void
   onClearFinishedTasks: () => void
@@ -163,9 +160,6 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     onCancelTask,
     onCancelTaskChild,
     onCancelAllTasks,
-    onRetryTask,
-    onRetryTaskChild,
-    onRetryFailedTasks,
     onToggleFolderChildren,
     onDismissTask,
     onClearFinishedTasks,
@@ -337,9 +331,6 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
           onCancel={onCancelTask}
           onCancelChild={onCancelTaskChild}
           onCancelAll={onCancelAllTasks}
-          onRetry={onRetryTask}
-          onRetryChild={onRetryTaskChild}
-          onRetryFailed={onRetryFailedTasks}
           onToggleFolderChildren={onToggleFolderChildren}
           onDismiss={onDismissTask}
           onClearFinished={onClearFinishedTasks}

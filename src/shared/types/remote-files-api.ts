@@ -108,9 +108,6 @@ export interface RemoteFilesApi {
   cancelFileTask(taskId: string): Promise<boolean>
   cancelFileTaskChild(taskId: string, childId: string): Promise<boolean>
   cancelAllFileTasks(profileId: string): Promise<number>
-  retryFileTask(taskId: string): Promise<boolean>
-  retryFileTaskChild(taskId: string, childId: string): Promise<boolean>
-  retryFailedFileTasks(profileId: string): Promise<number>
   dismissFileTask(taskId: string): Promise<boolean>
   clearFinishedFileTasks(profileId: string): Promise<void>
   executeOperation(request: OperationExecutionRequest): Promise<OperationExecutionResult>

@@ -191,7 +191,7 @@ class ServerTransferQueue {
  * Per-server file-level FIFO transfer scheduler.
  * - Upload and download on the same server share N concurrent file slots.
  * - Different servers execute completely independently.
- * - Each enqueued/retried entry captures the concurrency setting at enqueue time.
+ * - Each enqueued entry captures the concurrency setting at enqueue time.
  * - Same target/source paths serialize via TargetPathLockTable without blocking unrelated paths.
  */
 export class TransferQueueEngine {
@@ -614,89 +614,6 @@ export class TransferQueueEngine {
     return count
   }
 
-  /** Retries a failed or cancelled top-level file or folder (folders retry only failed/cancelled children). */
-  retryEntry(taskId: string): boolean {
-    const profileId = this.entryToProfile.get(taskId)
-    if (!profileId) return false
-    const queue = this.queues.get(profileId)
-    const entry = queue?.entriesById.get(taskId)
-    if (!queue || !entry) return false
-
-    // Verify a live auth context is still available before re-enqueueing.
-    entry.resolveAuth()
-
-    const seq = this.nextSeq++
-    const concurrencyLimit = this.currentConcurrencyLimit()
-
-    if (entry.shape === 'folder' && (entry.scanPhase === 'failed' || entry.scanPhase === 'cancelled')) {
-      entry.enqueueSeq = seq
-      entry.concurrencyLimit = concurrencyLimit
-      this.startFolderScan(queue, entry)
-      this.notify(true, [entry.id])
-      return true
-    }
-
-    let retried = 0
-    for (const unit of entry.units) {
-      if (unit.phase === 'failed' || unit.phase === 'cancelled') {
-        unit.phase = 'queued'
-        unit.transferredBytes = 0
-        unit.error = undefined
-        unit.enqueueSeq = seq
-        unit.concurrencyLimit = concurrencyLimit
-        unit.speed.reset()
-        retried += 1
-      }
-    }
-
-    if (retried === 0) return false
-    entry.enqueueSeq = seq
-    entry.concurrencyLimit = concurrencyLimit
-    this.schedule(queue)
-    this.notify(true, entry.shape === 'folder' ? [entry.id] : undefined)
-    return true
-  }
-
-  /** Retries a single failed or cancelled child file inside a folder. */
-  retryChild(taskId: string, childId: string): boolean {
-    const profileId = this.entryToProfile.get(taskId)
-    if (!profileId) return false
-    const queue = this.queues.get(profileId)
-    const entry = queue?.entriesById.get(taskId)
-    if (!queue || !entry) return false
-    const unit = entry.units.find((candidate) => candidate.id === childId)
-    if (!unit || (unit.phase !== 'failed' && unit.phase !== 'cancelled')) return false
-
-    entry.resolveAuth()
-
-    unit.phase = 'queued'
-    unit.transferredBytes = 0
-    unit.error = undefined
-    unit.enqueueSeq = this.nextSeq++
-    unit.concurrencyLimit = this.currentConcurrencyLimit()
-    unit.speed.reset()
-
-    this.schedule(queue)
-    this.notify(true, [entry.id])
-    return true
-  }
-
-  /** Retries all failed or cancelled transfer entries for one server profile. */
-  retryFailedForProfile(profileId: string): number {
-    const queue = this.queues.get(profileId)
-    if (!queue) return 0
-    let count = 0
-    for (const entry of queue.entries) {
-      const phase = deriveEntryPhase(entry)
-      if (phase === 'failed' || phase === 'completed-with-errors' || phase === 'cancelled') {
-        if (this.canRetryEntry(entry) && this.retryEntry(entry.id)) {
-          count += 1
-        }
-      }
-    }
-    return count
-  }
-
   /** Removes a finished transfer entry from the list. */
   dismissEntry(taskId: string): boolean {
     const profileId = this.entryToProfile.get(taskId)
@@ -837,7 +754,6 @@ export class TransferQueueEngine {
       totalBytes: unit.totalBytes,
       bytesPerSecond: unit.phase === 'running' ? unit.speed.rate(now) : 0,
       ...(unit.error !== undefined ? { error: unit.error } : {}),
-      canRetry: unit.phase === 'failed' || unit.phase === 'cancelled',
     }))
 
     for (let i = 0; i < entry.staticFailures.length; i += 1) {
@@ -854,18 +770,10 @@ export class TransferQueueEngine {
         totalBytes: 0,
         bytesPerSecond: 0,
         error: failure.message,
-        canRetry: false,
       })
     }
 
     return children
-  }
-
-  private canRetryEntry(entry: ManagedTransferEntry): boolean {
-    if (entry.shape === 'folder' && (entry.scanPhase === 'failed' || entry.scanPhase === 'cancelled')) {
-      return true
-    }
-    return entry.units.some((unit) => unit.phase === 'failed' || unit.phase === 'cancelled')
   }
 
   private toSnapshot(entry: ManagedTransferEntry, now: number): FileTaskSnapshot {
@@ -930,7 +838,6 @@ export class TransferQueueEngine {
       currentItems,
       failures,
       ...(singleFileError !== undefined ? { error: singleFileError } : {}),
-      canRetry: !isEntryActivePhase(phase) && this.canRetryEntry(entry),
       ...(entry.shape === 'folder' ? { childCount: entry.units.length + entry.staticFailures.length } : {}),
     }
   }

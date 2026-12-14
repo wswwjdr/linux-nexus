@@ -1241,7 +1241,7 @@ export default {
     "uploadItems_one": "Upload {{count, number}} item",
     "uploadItems_other": "Upload {{count, number}} items",
     "cannotSwitchIdentityDuringActiveTransfers": "Wait for active transfers on this server to finish or cancel them before switching identity.",
-    "rootTransferSessionUnavailable": "The original root session is closed; this transfer cannot be retried."
+    "rootTransferSessionUnavailable": "The original root session is closed; this transfer cannot proceed."
   },
   "tasks": {
     "title": "File Tasks",
@@ -1288,14 +1288,10 @@ export default {
     "collapseCard": "Collapse details",
     "clearFinished": "Clear finished",
     "cancelAll": "Cancel all",
-    "retryAllFailed": "Retry all failed",
-    "retryTask": "Retry",
-    "retryFailedItems": "Retry failed items",
     "completedSection": "Completed ({{count, number}})",
     "showFiles": "Show files ({{count, number}})",
     "hideFiles": "Hide files ({{count, number}})",
     "cancelChild": "Cancel this file",
-    "retryChild": "Retry this file",
     "minimizePanel": "Minimize task panel",
     "cancelTask": "Cancel task",
     "dismissTask": "Dismiss",
@@ -1303,7 +1299,6 @@ export default {
     "cancelledPartialCleanup": "Cancelled. Unfinished temporary files were cleaned up; completed items remain.",
     "viewFailures": "View failure details ({{count, number}})",
     "couldNotCancelTask": "Could not cancel task: {{value1}}",
-    "couldNotRetryTask": "Could not retry task: {{value1}}",
     "cannotSwitchIdentityTooltip": "Cannot switch identity while transfers are active",
     "closeTabActiveTasksTitle": "Cancel active tasks and close this tab?",
     "closeTabLastServerDetail": "There are {{count, number}} active or queued transfers on this server. Closing this tab will cancel them.",

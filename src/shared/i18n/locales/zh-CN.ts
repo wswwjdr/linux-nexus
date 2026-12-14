@@ -1241,7 +1241,7 @@ export default {
     "uploadItems_one": "上传 {{count, number}} 项",
     "uploadItems_other": "上传 {{count, number}} 项",
     "cannotSwitchIdentityDuringActiveTransfers": "当前服务器有正在进行的传输任务，请等待完成或取消后再切换身份。",
-    "rootTransferSessionUnavailable": "原 Root 会话已关闭，无法重试该传输任务。"
+    "rootTransferSessionUnavailable": "原 Root 会话已关闭，无法继续该传输任务。"
   },
   "tasks": {
     "title": "文件任务",
@@ -1288,14 +1288,10 @@ export default {
     "collapseCard": "收起详情",
     "clearFinished": "清空已结束",
     "cancelAll": "全部取消",
-    "retryAllFailed": "重试全部失败",
-    "retryTask": "重试",
-    "retryFailedItems": "重试失败项",
     "completedSection": "已完成（{{count, number}}）",
     "showFiles": "查看文件（{{count, number}}）",
     "hideFiles": "收起文件（{{count, number}}）",
     "cancelChild": "取消此文件",
-    "retryChild": "重试此文件",
     "minimizePanel": "收起任务浮窗",
     "cancelTask": "取消任务",
     "dismissTask": "关闭",
@@ -1303,7 +1299,6 @@ export default {
     "cancelledPartialCleanup": "已取消，未写完的临时文件已尽力清理，已完成项目保留。",
     "viewFailures": "查看失败明细（{{count, number}} 项）",
     "couldNotCancelTask": "取消任务失败：{{value1}}",
-    "couldNotRetryTask": "重试任务失败：{{value1}}",
     "cannotSwitchIdentityTooltip": "有正在进行的传输任务时不能切换身份",
     "closeTabActiveTasksTitle": "取消未完成的任务并关闭标签页？",
     "closeTabLastServerDetail": "当前服务器还有 {{count, number}} 个传输任务正在进行或排队，关闭此标签页将取消这些传输。",

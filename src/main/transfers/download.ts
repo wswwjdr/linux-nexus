@@ -5,7 +5,7 @@ import { type MessageValue, LocalizedError, msg, tr } from '../../shared/i18n/me
 import type { FileIdentity, TransferEnqueueResult } from '@shared/types'
 import { getMainWindow, messageFromError, sessions, type TransferItem } from '../runtime'
 import { activeFileIdentity, resolveLiveTransferAuth } from '../file-identity'
-import { filesSession, iterateRemoteTree, remoteFileSize } from '../remote-fs'
+import { filesSession, iterateRemoteTree } from '../remote-fs'
 import { runRemoteCommand, type RemoteCommandTarget } from '../ssh-commands'
 import { verifyFileOperation } from '../file-dependencies'
 import { transferQueueEngine } from './scheduler'
@@ -187,7 +187,6 @@ export async function downloadEntries(
 
     if (entry.type === 'file') {
       const localTarget = join(destination, originalName)
-      let attempt = 0
       const id = transferQueueEngine.enqueueFile({
         direction: 'download',
         profileId: session.profileId,
@@ -206,16 +205,12 @@ export async function downloadEntries(
             remotePathLockKey(session.profileId, entry.remotePath),
             localPathLockKey(localTarget),
           ],
-          execute: async ({ target, signal, onProgress, setTotalBytes }) => {
+          execute: async ({ target, signal, onProgress }) => {
             signal.throwIfAborted()
             assertWindowsPath(originalName)
             const targetPath = localDestination(destination, originalName)
-            const isRetry = attempt > 0
-            attempt += 1
-            const actualSize = isRetry ? await remoteFileSize(target, entry.remotePath) : entry.size
-            if (isRetry) setTotalBytes(actualSize)
             await mkdir(dirname(targetPath), { recursive: true })
-            await transferFileStream('download', target, entry.remotePath, targetPath, actualSize, signal, onProgress)
+            await transferFileStream('download', target, entry.remotePath, targetPath, entry.size, signal, onProgress)
           },
         },
         resolveAuth: () => resolveLiveTransferAuth(session.profileId, identity, session.sessionId),
@@ -347,7 +342,6 @@ export async function downloadEntries(
             ? fileItem.relativePath.slice(reservedName.length + 1)
             : fileItem.relativePath
           const localFilePath = join(destination, ...fileItem.relativePath.split('/'))
-          let attempt = 0
           return {
             relativePath: displayRel,
             name: posix.basename(fileItem.remotePath!) || displayRel,
@@ -358,7 +352,7 @@ export async function downloadEntries(
               remotePathLockKey(session.profileId, fileItem.remotePath!),
               localPathLockKey(localFilePath),
             ],
-            execute: async ({ target, signal: unitSignal, onProgress, setTotalBytes }) => {
+            execute: async ({ target, signal: unitSignal, onProgress }) => {
               unitSignal.throwIfAborted()
               const parentFailure = failedParent(posix.dirname(fileItem.relativePath), blockedDirectories)
               if (parentFailure) {
@@ -377,12 +371,8 @@ export async function downloadEntries(
                 throw new LocalizedError(msg('errors.destinationFolderHasTheSameNameAsAFileBeing'))
               }
               unitSignal.throwIfAborted()
-              const isRetry = attempt > 0
-              attempt += 1
-              const actualSize = isRetry ? await remoteFileSize(target, fileItem.remotePath!) : fileItem.size
-              if (isRetry) setTotalBytes(actualSize)
               await mkdir(dirname(destPath), { recursive: true })
-              await transferFileStream('download', target, fileItem.remotePath!, destPath, actualSize, unitSignal, onProgress)
+              await transferFileStream('download', target, fileItem.remotePath!, destPath, fileItem.size, unitSignal, onProgress)
             },
           }
         })

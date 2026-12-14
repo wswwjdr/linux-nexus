@@ -51,7 +51,7 @@ export interface EnqueueFileTransferOptions {
   sourceDirectory?: string
   targetDirectory: string
   unit: TransferUnitSpec
-  /** Resolves a live auth context when executing or retrying this transfer. */
+  /** Resolves a live auth context when executing this transfer. */
   resolveAuth: () => TransferAuthContext
   /** Optional directory to notify on successful upload commit. */
   mutatedDirectory?: string

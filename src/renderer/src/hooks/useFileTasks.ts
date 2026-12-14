@@ -212,25 +212,6 @@ export function useFileTasks({ activeProfileId, showToast }: UseFileTasksOptions
     })
   }, [activeProfileId, showToast])
 
-  const retryTask = useCallback((taskId: string) => {
-    void window.remoteFiles.retryFileTask(taskId).catch((error) => {
-      showToast('error', msg('tasks.couldNotRetryTask', { value1: errorMessage(error) }))
-    })
-  }, [showToast])
-
-  const retryChild = useCallback((taskId: string, childId: string) => {
-    void window.remoteFiles.retryFileTaskChild(taskId, childId).catch((error) => {
-      showToast('error', msg('tasks.couldNotRetryTask', { value1: errorMessage(error) }))
-    })
-  }, [showToast])
-
-  const retryFailedTasks = useCallback(() => {
-    if (!activeProfileId) return
-    void window.remoteFiles.retryFailedFileTasks(activeProfileId).catch((error) => {
-      showToast('error', msg('tasks.couldNotRetryTask', { value1: errorMessage(error) }))
-    })
-  }, [activeProfileId, showToast])
-
   const dismissTask = useCallback((taskId: string) => {
     void window.remoteFiles.dismissFileTask(taskId).catch(() => undefined)
   }, [])
@@ -259,9 +240,6 @@ export function useFileTasks({ activeProfileId, showToast }: UseFileTasksOptions
     cancelTask,
     cancelChild,
     cancelAllTasks,
-    retryTask,
-    retryChild,
-    retryFailedTasks,
     dismissTask,
     clearFinishedTasks,
   }

@@ -10,9 +10,6 @@ import {
   dismissFileTask,
   getFileTaskChildren,
   listFileTasks,
-  retryFailedFileTasks,
-  retryFileTask,
-  retryFileTaskChild,
   setExpandedFileTasks,
 } from '../file-tasks'
 
@@ -44,20 +41,6 @@ export function registerRemoteOperationsIpc(): void {
   ipcMain.handle('files:tasks-cancel-all', (_event, profileId: unknown) => {
     if (typeof profileId !== 'string' || !profileId) throw new LocalizedError(msg('errors.invalidRemoteOperationParameters'))
     return cancelAllFileTasks(profileId)
-  })
-  ipcMain.handle('files:task-retry', (_event, taskId: unknown) => {
-    if (typeof taskId !== 'string' || !taskId) throw new LocalizedError(msg('errors.invalidRemoteOperationId'))
-    return retryFileTask(taskId)
-  })
-  ipcMain.handle('files:task-child-retry', (_event, taskId: unknown, childId: unknown) => {
-    if (typeof taskId !== 'string' || !taskId || typeof childId !== 'string' || !childId) {
-      throw new LocalizedError(msg('errors.invalidRemoteOperationId'))
-    }
-    return retryFileTaskChild(taskId, childId)
-  })
-  ipcMain.handle('files:tasks-retry-failed', (_event, profileId: unknown) => {
-    if (typeof profileId !== 'string' || !profileId) throw new LocalizedError(msg('errors.invalidRemoteOperationParameters'))
-    return retryFailedFileTasks(profileId)
   })
   ipcMain.handle('files:task-dismiss', (_event, taskId: unknown) => {
     if (typeof taskId !== 'string' || !taskId) throw new LocalizedError(msg('errors.invalidRemoteOperationId'))
