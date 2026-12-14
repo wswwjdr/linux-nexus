@@ -224,6 +224,10 @@
   flex-direction: column;
 }
 
+.files-session-panel[hidden] {
+  display: none;
+}
+
 .file-browser {
   min-width: 0;
   min-height: 0;
@@ -290,6 +294,10 @@
   overflow: hidden;
 }
 
+.split-terminal-pane[hidden] {
+  display: none;
+}
+
 .split-terminal-pane.bottom {
   height: 36%;
   min-height: 170px;
@@ -351,6 +359,37 @@
   color: var(--terminal-foreground);
   background: var(--terminal-selection-background);
   border-color: var(--line-terminal);
+}
+
+.identity-badge {
+  height: 21px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.identity-badge.elevated {
+  border: 1px solid var(--border-warning);
+  background: var(--surface-warning-soft);
+  color: var(--text-warning);
+}
+
+.identity-badge.login {
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+}
+
+.split-terminal-header .identity-badge.login {
+  border-color: var(--line-terminal);
+  background: color-mix(in srgb, var(--terminal-foreground) 8%, transparent);
+  color: var(--terminal-foreground);
 }
 
 /* Connection & Standalone Terminal Stack */

@@ -12,6 +12,8 @@ import {
   LoaderCircle,
   Monitor,
   Moon,
+  PanelBottom,
+  PanelRight,
   Plus,
   RefreshCw,
   Sun,
@@ -52,6 +54,7 @@ function GeneralSettings(props: SettingsPageProps) {
     updateLanguage: onUpdateLanguage,
     updateTheme: onUpdateTheme,
     updateSshCopyOnSelect: onUpdateSshCopyOnSelect,
+    updateSplitTerminalOrientation: onUpdateSplitTerminalOrientation,
     updateStartupProfile: onUpdateStartupProfile,
     updateStartupKind: onUpdateStartupKind,
   } = preferences
@@ -172,6 +175,29 @@ function GeneralSettings(props: SettingsPageProps) {
           />
           {tr('settings.sshCopyOnSelect')}
         </label>
+        <div className="settings-split-position">
+          <span className="settings-field-label">{tr('settings.splitTerminalDefaultPosition')}</span>
+          <div className="settings-view-options" role="group" aria-label={tr('settings.splitTerminalDefaultPosition')}>
+            <button
+              type="button"
+              className="settings-view-option"
+              aria-pressed={settingsForm.splitTerminalOrientation === 'bottom'}
+              onClick={() => onUpdateSplitTerminalOrientation('bottom')}
+            >
+              <PanelBottom size={15} />
+              {tr('settings.splitTerminalBottom')}
+            </button>
+            <button
+              type="button"
+              className="settings-view-option"
+              aria-pressed={settingsForm.splitTerminalOrientation === 'right'}
+              onClick={() => onUpdateSplitTerminalOrientation('right')}
+            >
+              <PanelRight size={15} />
+              {tr('settings.splitTerminalRight')}
+            </button>
+          </div>
+        </div>
       </fieldset>
     </>
   )

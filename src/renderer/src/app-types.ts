@@ -1,6 +1,6 @@
 import { type LanguagePreference } from '@shared/i18n/languages'
 import { type MessageValue } from '@shared/i18n/messages'
-import type { CommandAlias, FileIdentity, LogPreviewPage, PerformanceThresholds, FileTypeExtensions, PreviewLimits, PreviewResult, RemoteEntry, ScriptExecutionRequest, ServerColor, ServerProfile, SessionKind, ThemeMode } from '@shared/types'
+import type { CommandAlias, FileIdentity, LogPreviewPage, PerformanceThresholds, FileTypeExtensions, PreviewLimits, PreviewResult, RemoteEntry, ScriptExecutionRequest, ServerColor, ServerProfile, SessionKind, SplitTerminalOrientation, ThemeMode } from '@shared/types'
 import type { FileContextMenuTarget } from './features/files/file-menu'
 
 export interface ProfileForm {
@@ -38,10 +38,13 @@ export interface SessionTab {
   id: string
   profileId: string
   kind: SessionKind
+  /** When set, this terminal session belongs to and renders inside the specified file session tab. */
+  hostSessionId?: string
   fileIdentity?: FileIdentity
+  /** The effective login identity a terminal session was launched with. */
+  terminalIdentity?: FileIdentity
   assistantOpen?: boolean
-  splitTerminalOpen?: boolean
-  splitTerminalOrientation?: 'bottom' | 'right'
+  splitTerminalOrientation?: SplitTerminalOrientation
   status: 'connecting' | 'connected' | 'disconnected' | 'awaiting-trust'
   currentPath: string
   startPath: string
@@ -110,6 +113,7 @@ export interface SettingsForm extends PreviewLimitsForm {
   language: LanguagePreference
   theme: ThemeMode
   sshCopyOnSelect: boolean
+  splitTerminalOrientation: SplitTerminalOrientation
   fileTypeExtensions: FileTypeExtensions
   directoryUsageEntryLimit: string
   transferFileConcurrency: string

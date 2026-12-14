@@ -2,15 +2,15 @@ import { renderMessage, tr } from '@shared/i18n/messages'
 import { useLanguage } from '@/i18n'
 import type { ComponentProps, RefObject } from 'react'
 import { AssistantSplit } from '../files/AssistantSplit'
-import { SplitTerminalLayout } from '../files/SplitTerminalPane'
+import { SplitTerminalLayout, type SplitTerminalPaneEntry } from '../files/SplitTerminalPane'
 import { Cloud, Copy, LoaderCircle } from 'lucide-react'
 import FileBrowser from '../files/FileBrowser'
 import FileSessionWorkspace from '../files/FileSessionWorkspace'
 import FileContextMenu from '../files/FileContextMenu'
 import ServerList from '../../components/ServerList'
 import FileTaskCenterPanel from '../../components/FileTaskCenterPanel'
-import TerminalPanel from '../../components/TerminalPanel'
-import type { FileTaskSnapshot, FileTypeExtensions, PasteStrategy, RemoteEntry, ServerProfile, TransferChildSnapshot } from '@shared/types'
+import TerminalSessionView from '../../components/TerminalSessionView'
+import type { FileTaskSnapshot, FileTypeExtensions, PasteStrategy, RemoteEntry, ServerProfile, SplitTerminalOrientation, TransferChildSnapshot } from '@shared/types'
 import type { RemoteClipboardState } from '../files/FileClipboardBar'
 import type {
   BrowserContextMenu,
@@ -27,7 +27,7 @@ import type { ScriptCommandDialog } from '../files/useScriptExecution'
 type FileBrowserProps = ComponentProps<typeof FileBrowser>
 type FileWorkspaceProps = ComponentProps<typeof FileSessionWorkspace>
 type ServerListProps = ComponentProps<typeof ServerList>
-type TerminalPanelProps = ComponentProps<typeof TerminalPanel>
+type TerminalViewProps = ComponentProps<typeof TerminalSessionView>
 type SessionOperations = ReturnType<typeof useSessionOperations>
 type RemoteOperations = ReturnType<typeof useRemoteOperations>
 
@@ -39,7 +39,6 @@ interface SessionWorkspaceState {
   activeSession: SessionTab | null
   activeSessionId: string | null
   connectedSessionId: string | null
-  connectedProfile: ServerProfile | null
   currentPath: string
   entries: RemoteEntry[]
   loading: boolean
@@ -59,6 +58,7 @@ interface SessionWorkspaceState {
   scriptExecutionDialogs: ReadonlyMap<string, ScriptExecutionDialogState>
   fileTypeExtensions: FileTypeExtensions
   sshCopyOnSelect: boolean
+  splitTerminalDefaultOrientation: SplitTerminalOrientation
   fileTasks: FileTaskSnapshot[]
   taskPanelOpen: boolean
   expandedFolderIds: string[]
@@ -67,7 +67,7 @@ interface SessionWorkspaceState {
 
 interface SessionWorkspaceActions {
   sessions: Pick<SessionOperations,
-    'closeSession' | 'openSessionContextMenu' | 'handleSessionTabContextMenuKeyDown' | 'duplicateSession' | 'reorderSession' | 'activateSession' | 'reconnectSession' | 'navigate'>
+    'closeSession' | 'closeSplitTerminal' | 'openSessionContextMenu' | 'handleSessionTabContextMenuKeyDown' | 'duplicateSession' | 'reorderSession' | 'activateSession' | 'reconnectSession' | 'navigate'>
   remoteFiles: Pick<RemoteOperations,
     'requestRemoteEntriesDeletion' | 'beginRemoteMove' | 'extractRemoteArchive' | 'removeClipboardItem' | 'clearRemoteClipboard'> & {
       pasteCurrentDirectory: (strategy: PasteStrategy) => void
@@ -77,8 +77,7 @@ interface SessionWorkspaceActions {
   serverList: Pick<ServerListProps, 'onAdd' | 'onConnect' | 'onEdit' | 'onSetPinned' | 'onDelete'>
   terminal: {
     onReconnect: SessionOperations['reconnectSession']
-    onError: TerminalPanelProps['onError']
-    onOpenFullTab: () => void
+    onError: TerminalViewProps['onError']
   }
   fileWorkspace: Pick<FileWorkspaceProps,
     'showToast' | 'onSearchOpenChange' | 'onWorkspaceOpenChange' | 'onBlockingChange'
@@ -117,13 +116,14 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
   const { state, actions, sessionContextMenuRef, contextMenuAnchorRef } = props
   const {
     sessions, profiles, offlineProfiles, activeSessionCounts, activeSession, activeSessionId,
-    connectedSessionId, connectedProfile, currentPath, entries, loading, viewMode, breadcrumbs,
+    connectedSessionId, currentPath, entries, loading, viewMode, breadcrumbs,
     sort, sortedEntries, clipboard, canPasteRemote, cutPaths, highlightedPath,
     sessionContextMenu, browserContextMenu, searchOpenSessionIds,
     scriptCommandDialogs, scriptExecutionDialogs, fileTypeExtensions, sshCopyOnSelect,
+    splitTerminalDefaultOrientation,
     fileTasks, taskPanelOpen, expandedFolderIds, childrenByTaskId,
   } = state
-  const { duplicateSession, reconnectSession, navigate } = actions.sessions
+  const { duplicateSession, reconnectSession, closeSplitTerminal, navigate } = actions.sessions
   const {
     requestRemoteEntriesDeletion,
     beginRemoteMove,
@@ -165,6 +165,38 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     patchSession,
   } = actions
   const reportTerminalError = actions.terminal.onError
+  const activeFilesSession = activeSession?.kind === 'files' && connectedSessionId ? activeSession : null
+  const splitTerminalPanes: SplitTerminalPaneEntry[] = sessions
+    .filter((session) => session.kind === 'terminal' && Boolean(session.hostSessionId))
+    .flatMap((terminalSession) => {
+      const host = sessions.find((candidate) => candidate.id === terminalSession.hostSessionId && candidate.kind === 'files')
+      if (!host) return []
+      const orientation = host.splitTerminalOrientation ?? splitTerminalDefaultOrientation
+      const hostIdentity = host.fileIdentity ?? 'login'
+      const terminalIdentity = terminalSession.terminalIdentity ?? 'login'
+      const identityMismatch = host.status === 'connected' && hostIdentity !== terminalIdentity
+      return [{
+        hostSessionId: host.id,
+        session: terminalSession,
+        profile: profiles.find((candidate) => candidate.id === host.profileId) ?? null,
+        orientation,
+        active: activeSessionId === host.id && host.status === 'connected',
+        identityMismatch,
+        onToggleOrientation: () => patchSession(host.id, {
+          splitTerminalOrientation: orientation === 'bottom' ? 'right' : 'bottom',
+        }),
+        onClose: () => closeSplitTerminal(host.id),
+      }]
+    })
+  const activeSplitPane = activeFilesSession
+    ? splitTerminalPanes.find((pane) => pane.hostSessionId === activeFilesSession.id) ?? null
+    : null
+  const fileIdentityMismatchBadge = activeFilesSession && activeSplitPane?.identityMismatch
+    ? {
+        identity: activeFilesSession.fileIdentity ?? 'login',
+        username: activeSplitPane.profile?.username ?? '',
+      }
+    : null
 
   return (
     <>
@@ -190,33 +222,26 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
       )}
 
       <div className="session-content">
-        {activeSession?.kind === 'files' && connectedSessionId ? (
-          <div
-            className="files-session-panel"
-            id={'session-panel-' + activeSession.id}
-            role="tabpanel"
-            aria-labelledby={'session-tab-' + activeSession.id}
-          >
-            <AssistantSplit assistant={props.assistant}>
-              <SplitTerminalLayout
-                open={Boolean(activeSession.splitTerminalOpen)}
-                orientation={activeSession.splitTerminalOrientation ?? 'bottom'}
-                active={activeSessionId === activeSession.id && activeSession.status === 'connected'}
-                parentSessionId={activeSession.id}
-                profile={connectedProfile}
-                currentPath={currentPath}
-                fileIdentity={activeSession.fileIdentity}
-                copyOnSelect={sshCopyOnSelect}
-                onToggleOrientation={() => patchSession(activeSession.id, {
-                  splitTerminalOrientation: (activeSession.splitTerminalOrientation ?? 'bottom') === 'bottom' ? 'right' : 'bottom',
-                })}
-                onOpenFullTab={actions.terminal.onOpenFullTab}
-                onClose={() => patchSession(activeSession.id, { splitTerminalOpen: false })}
-                onError={reportTerminalError}
-              >
+        <div
+          className="files-session-panel"
+          id={activeFilesSession ? 'session-panel-' + activeFilesSession.id : undefined}
+          role={activeFilesSession ? 'tabpanel' : undefined}
+          aria-labelledby={activeFilesSession ? 'session-tab-' + activeFilesSession.id : undefined}
+          hidden={!activeFilesSession}
+        >
+          <AssistantSplit assistant={activeFilesSession ? props.assistant : undefined}>
+            <SplitTerminalLayout
+              activeHostSessionId={activeSplitPane ? activeFilesSession!.id : null}
+              panes={splitTerminalPanes}
+              copyOnSelect={sshCopyOnSelect}
+              onReconnect={reconnectSession}
+              onError={reportTerminalError}
+            >
+              {activeFilesSession && connectedSessionId && (
                 <FileBrowser
                   sessionId={connectedSessionId}
-                  fileIdentity={activeSession.fileIdentity}
+                  fileIdentity={activeFilesSession.fileIdentity}
+                  identityMismatchBadge={fileIdentityMismatchBadge}
                   currentPath={currentPath}
                   entries={entries}
                   loading={loading}
@@ -224,16 +249,16 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
                   breadcrumbs={breadcrumbs}
                   sort={sort}
                   sortedEntries={sortedEntries}
-                  selectedPaths={activeSession.selectedPaths}
+                  selectedPaths={activeFilesSession.selectedPaths}
                   clipboard={clipboard}
                   canPaste={canPasteRemote}
                   cutPaths={cutPaths}
                   highlightedPath={highlightedPath}
-                  onViewModeChange={(mode) => patchSession(activeSession.id, { viewMode: mode })}
+                  onViewModeChange={(mode) => patchSession(activeFilesSession.id, { viewMode: mode })}
                   onNavigate={navigate}
                   onOpenFile={actions.browser.onOpenFile}
                   onToggleSort={toggleSort}
-                  onSelectedPathsChange={(selectedPaths) => patchSession(activeSession.id, { selectedPaths })}
+                  onSelectedPathsChange={(selectedPaths) => patchSession(activeFilesSession.id, { selectedPaths })}
                   onOpenEntryContextMenu={openEntryContextMenu}
                   onOpenDirectoryContextMenu={openDirectoryContextMenu}
                   onDeleteEntries={requestRemoteEntriesDeletion}
@@ -244,10 +269,12 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
                   onClearClipboard={clearRemoteClipboard}
                   onError={onError}
                 />
-              </SplitTerminalLayout>
-            </AssistantSplit>
-          </div>
-        ) : !activeSession ? (
+              )}
+            </SplitTerminalLayout>
+          </AssistantSplit>
+        </div>
+
+        {!activeSession ? (
           <ServerList
             profiles={offlineProfiles}
             activeSessionCounts={activeSessionCounts}
@@ -258,7 +285,7 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
             onSetPinned={onSetPinned}
             onDelete={onDelete}
           />
-        ) : activeSession?.kind === 'terminal' ? null : activeSession ? (
+        ) : activeSession.kind === 'terminal' || activeFilesSession ? null : (
           <div
             className="session-connection-state"
             id={'session-panel-' + activeSession.id}
@@ -276,10 +303,10 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
               </button>
             )}
           </div>
-        ) : null}
+        )}
 
         <div className="terminal-session-stack" hidden={activeSession?.kind !== 'terminal'}>
-          {sessions.filter((session) => session.kind === 'terminal').map((session) => (
+          {sessions.filter((session) => session.kind === 'terminal' && !session.hostSessionId).map((session) => (
             <div
               className="terminal-session-pane"
               id={'session-panel-' + session.id}
@@ -288,25 +315,11 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
               hidden={activeSessionId !== session.id || activeSession?.kind !== 'terminal'}
               key={session.id}
             >
-              {session.status !== 'connected' && (
-                <div className={'terminal-session-notice ' + session.status}>
-                  {renderMessage(
-                    session.error ?? (session.status === 'connecting'
-                      ? tr('connections.connectingToSshTerminal')
-                      : tr('connections.awaitingServerFingerprintVerification')),
-                  )}
-                  {session.status === 'disconnected' && (
-                    <button type="button" className="text-button" onClick={() => reconnectSession(session.id)}>
-                      {tr('common.reconnect')}
-                    </button>
-                  )}
-                </div>
-              )}
-              <TerminalPanel
-                sessionId={session.id}
+              <TerminalSessionView
+                session={session}
                 active={activeSessionId === session.id && activeSession?.kind === 'terminal'}
-                connected={session.status === 'connected'}
                 copyOnSelect={sshCopyOnSelect}
+                onReconnect={reconnectSession}
                 onError={reportTerminalError}
               />
             </div>

@@ -258,19 +258,25 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
       }
       removeSessionWorkspaceState(affectedSessions.map(({ id }) => id))
       for (const session of affectedSessions) workspaceActionsRef.current.delete(session.id)
-      if (activeSessionId && !remaining.some((session) => session.id === activeSessionId)) {
-        setActiveSessionId(remaining.at(-1)?.id ?? null)
+      const remainingTopLevel = remaining.filter((session) => !session.hostSessionId)
+      if (activeSessionId && !remainingTopLevel.some((session) => session.id === activeSessionId)) {
+        setActiveSessionId(remainingTopLevel.at(-1)?.id ?? null)
       }
     },
   })
 
+  const tabSessions = useMemo(
+    () => sessions.filter((session) => !session.hostSessionId),
+    [sessions],
+  )
+
   const activeSessionCounts = useMemo(() => {
     const counts: Record<string, number> = {}
-    for (const session of sessions) {
+    for (const session of tabSessions) {
       counts[session.profileId] = (counts[session.profileId] ?? 0) + 1
     }
     return counts
-  }, [sessions])
+  }, [tabSessions])
 
   const connectedProfile = useMemo(
     () => profiles.find((profile) => profile.id === activeSession?.profileId) ?? null,
@@ -528,6 +534,8 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     openSessionContextMenu,
     handleSessionTabContextMenuKeyDown,
     reconnectSession,
+    closeSplitTerminal,
+    toggleSplitTerminal,
     closeSession,
     closeSessionConfirmation,
     confirmCloseSession,
@@ -715,7 +723,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
     }}>
       <main className="main-area">
         <TitleBar
-          sessions={sessions}
+          sessions={tabSessions}
           profiles={profiles}
           activeSessionId={activeSessionId}
           localEditsCount={localEdits.length}
@@ -744,7 +752,10 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
           searchOpen={searchOpen}
           assistantOpen={assistantOpen}
           assistantStatus={assistantStatus}
-          splitTerminalOpen={Boolean(activeSession?.kind === 'files' && activeSession.splitTerminalOpen)}
+          splitTerminalOpen={Boolean(
+            activeSession?.kind === 'files'
+              && sessions.some((candidate) => candidate.hostSessionId === activeSession.id),
+          )}
           rootRequest={rootRequest}
           fileTasks={fileTasks}
           performanceState={performanceMonitorState}
@@ -766,9 +777,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             if (activeSession) patchSession(activeSession.id, { assistantOpen: !assistantOpen })
           }}
           onToggleSplitTerminal={() => {
-            if (activeSession?.kind === 'files') {
-              patchSession(activeSession.id, { splitTerminalOpen: !activeSession.splitTerminalOpen })
-            }
+            if (activeSession?.kind === 'files') toggleSplitTerminal(activeSession.id)
           }}
           onOpenTerminalTab={openTerminalForCurrentPath}
           onOpenFileForProfile={openFileForCurrentProfile}
@@ -795,7 +804,6 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             activeSession,
             activeSessionId,
             connectedSessionId,
-            connectedProfile,
             currentPath,
             entries,
             loading,
@@ -815,6 +823,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             scriptExecutionDialogs,
             fileTypeExtensions,
             sshCopyOnSelect: preferences.settings.general.sshCopyOnSelect,
+            splitTerminalDefaultOrientation: preferences.settings.general.splitTerminalOrientation,
             fileTasks: fileTasks.serverTasks,
             taskPanelOpen: fileTasks.panelOpen,
             expandedFolderIds: fileTasks.expandedFolderIds,
@@ -823,6 +832,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
           actions={{
             sessions: {
               closeSession: closeWorkspaceSession,
+              closeSplitTerminal,
               openSessionContextMenu,
               handleSessionTabContextMenuKeyDown,
               duplicateSession,
@@ -856,7 +866,6 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             terminal: {
               onReconnect: reconnectSession,
               onError: reportTerminalError,
-              onOpenFullTab: openTerminalForCurrentPath,
             },
             fileWorkspace: {
               showToast,
@@ -895,7 +904,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
           activeSession={activeSession}
           connectedProfile={connectedProfile}
           totalServers={profiles.length}
-          openSessionCount={sessions.length}
+          openSessionCount={tabSessions.length}
           entryCount={entries.length}
           selectedCount={activeSession?.kind === 'files' ? activeSession.selectedPaths.length : 0}
         />

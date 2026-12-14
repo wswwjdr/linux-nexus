@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { tr } from '@shared/i18n/messages'
-import type { AppSettings, AppSettingsUpdate, FileTypeCategory, SettingsDomain, ThemeMode } from '@shared/types'
+import type { AppSettings, AppSettingsUpdate, FileTypeCategory, SettingsDomain, SplitTerminalOrientation, ThemeMode } from '@shared/types'
 import type { LanguagePreference } from '@shared/i18n/languages'
 import { defaultFileTypeExtensions, settingsDomains } from '@shared/app-settings'
 import { applyApplicationLanguage } from '@/application-settings'
@@ -21,6 +21,7 @@ export function settingsToForm(settings: AppSettings): SettingsForm {
     language: settings.general.language,
     theme: settings.general.theme,
     sshCopyOnSelect: settings.general.sshCopyOnSelect,
+    splitTerminalOrientation: settings.general.splitTerminalOrientation,
     defaultView: settings.files.defaultView,
     fileTypeExtensions: structuredClone(settings.files.fileTypeExtensions),
     directoryUsageEntryLimit: String(settings.files.directoryUsageEntryLimit),
@@ -40,6 +41,7 @@ function domainValue(domain: SettingsDomain, form: SettingsForm): unknown {
         language: form.language,
         theme: form.theme,
         sshCopyOnSelect: form.sshCopyOnSelect,
+        splitTerminalOrientation: form.splitTerminalOrientation,
         startupConnection: form.startupProfileId ? { profileId: form.startupProfileId, kind: form.startupKind } : null,
       }
     case 'files':
@@ -284,6 +286,10 @@ export function useApplicationSettings(options: SettingsOptions) {
   function updateSshCopyOnSelect(sshCopyOnSelect: boolean): void {
     edit('general', { sshCopyOnSelect }, 0)
   }
+  /** Sets the default dock position when opening the embedded split SSH terminal. @param splitTerminalOrientation Dock position. */
+  function updateSplitTerminalOrientation(splitTerminalOrientation: SplitTerminalOrientation): void {
+    edit('general', { splitTerminalOrientation }, 0)
+  }
   /** Sets the startup server. @param startupProfileId Server ID or empty selection. */
   function updateStartupProfile(startupProfileId: string): void {
     edit('general', { startupProfileId }, 0)
@@ -310,6 +316,7 @@ export function useApplicationSettings(options: SettingsOptions) {
     updateLanguage,
     updateTheme,
     updateSshCopyOnSelect,
+    updateSplitTerminalOrientation,
     updateStartupProfile,
     updateStartupKind,
   }

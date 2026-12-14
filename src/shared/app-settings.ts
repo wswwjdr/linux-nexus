@@ -40,6 +40,7 @@ export const settingsDomains = {
     theme: z.enum(['dark', 'light', 'system']),
     startupConnection: z.strictObject({ profileId: z.string().min(1), kind: z.enum(['files', 'terminal']) }).nullable(),
     sshCopyOnSelect: z.boolean(),
+    splitTerminalOrientation: z.enum(['bottom', 'right']),
   }),
   files: z.strictObject({
     defaultView: z.enum(['icons', 'details']),
@@ -66,8 +67,11 @@ export const settingsDomains = {
 }
 export const appSettingsSchema = z.strictObject({
   ...settingsDomains,
-  // Older saved settings do not include this preference.
-  general: settingsDomains.general.extend({ sshCopyOnSelect: settingsDomains.general.shape.sshCopyOnSelect.default(false) }),
+  // Older saved settings may omit newly added general preferences.
+  general: settingsDomains.general.extend({
+    sshCopyOnSelect: settingsDomains.general.shape.sshCopyOnSelect.default(false),
+    splitTerminalOrientation: settingsDomains.general.shape.splitTerminalOrientation.default('bottom'),
+  }),
 })
 export const appSettingsUpdateSchema = z.discriminatedUnion('domain', [
   z.strictObject({ domain: z.literal('general'), value: settingsDomains.general }),
@@ -79,7 +83,7 @@ export const appSettingsUpdateSchema = z.discriminatedUnion('domain', [
 /** Creates independent defaults for every application settings domain. @returns Fresh settings. */
 export function defaultAppSettings(): AppSettings {
   return {
-    general: { language: 'system', theme: 'dark', startupConnection: null, sshCopyOnSelect: false },
+    general: { language: 'system', theme: 'dark', startupConnection: null, sshCopyOnSelect: false, splitTerminalOrientation: 'bottom' },
     files: {
       defaultView: 'details',
       previewLimits: { ...DEFAULT_PREVIEW_LIMITS },

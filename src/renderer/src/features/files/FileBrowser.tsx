@@ -20,6 +20,7 @@ import { isSelectionBackground, useFileSelection } from './useFileSelection'
 interface FileBrowserProps {
   sessionId: string
   fileIdentity: FileIdentity | undefined
+  identityMismatchBadge?: { identity: FileIdentity; username: string } | null
   currentPath: string
   entries: RemoteEntry[]
   loading: boolean
@@ -56,6 +57,7 @@ interface FileBrowserProps {
 export default function FileBrowser({
   sessionId,
   fileIdentity,
+  identityMismatchBadge,
   currentPath,
   entries,
   loading,
@@ -339,6 +341,7 @@ export default function FileBrowser({
       <FilePathBar
         sessionId={sessionId}
         fileIdentity={fileIdentity}
+        identityMismatchBadge={identityMismatchBadge}
         currentPath={currentPath}
         breadcrumbs={breadcrumbs}
         viewMode={viewMode}

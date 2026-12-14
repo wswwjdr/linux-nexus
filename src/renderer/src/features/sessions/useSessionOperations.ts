@@ -1,6 +1,6 @@
 import { type MessageValue, msg, tr } from '@shared/i18n/messages'
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type { ServerProfile, SessionCloseGuard, SessionKind, StartupConnection, TrustHostKeyInput } from '@shared/types'
+import type { FileIdentity, ServerProfile, SessionCloseGuard, SessionKind, StartupConnection, TrustHostKeyInput } from '@shared/types'
 import type { PendingHostKey, RecentConnection, SessionTab, BrowserContextMenu, DirectoryLoadOptions } from '@/app-types'
 import type { SessionFileWorkspaceActions } from '@/features/files/FileSessionWorkspace'
 import type { ToastNotice } from '@/GlobalToast'
@@ -163,11 +163,32 @@ export function useSessionOperations({
       ])
       if (session.kind === 'files') {
         const path = session.currentPath || result.path
+        const fileIdentity: FileIdentity = result.fileIdentity ?? 'login'
         patchSession(session.id, {
           currentPath: path,
           history: session.history.length ? session.history : [path],
           historyIndex: session.history.length ? session.historyIndex : 0,
         })
+        const embeddedTerminal = sessionsRef.current.find(
+          (candidate) => candidate.kind === 'terminal'
+            && candidate.hostSessionId === session.id
+            && candidate.status === 'disconnected',
+        )
+        if (embeddedTerminal) {
+          const rootSourceSessionId = fileIdentity === 'sudo-root' ? session.id : undefined
+          const nextEmbedded: SessionTab = {
+            ...embeddedTerminal,
+            startPath: path || '/',
+            rootSourceSessionId,
+            terminalIdentity: fileIdentity,
+          }
+          patchSession(embeddedTerminal.id, {
+            startPath: nextEmbedded.startPath,
+            rootSourceSessionId,
+            terminalIdentity: fileIdentity,
+          })
+          void connectSession(nextEmbedded, profile)
+        }
         await loadDirectory(session.id, path)
       }
     } catch (error) {
@@ -191,13 +212,20 @@ export function useSessionOperations({
     const id = crypto.randomUUID()
     const currentPath = kind === 'files' ? source?.currentPath || '/' : ''
     let rootSourceSessionId: string | undefined
+    let terminalIdentity: FileIdentity | undefined
     if (kind === 'terminal') {
       rootSourceSessionId = source?.fileIdentity === 'sudo-root' ? source.id : source?.rootSourceSessionId
+      terminalIdentity = rootSourceSessionId
+        ? 'sudo-root'
+        : source?.fileIdentity === 'root-login'
+          ? 'root-login'
+          : 'login'
     }
     const session: SessionTab = {
       id,
       profileId: profile.id,
       kind,
+      terminalIdentity,
       assistantOpen: false,
       status: 'connecting',
       currentPath,
@@ -266,36 +294,110 @@ export function useSessionOperations({
     openSessionContextMenu(sessionId, bounds.left + 12, bounds.bottom)
   }
 
+  /**
+   * Opens an embedded SSH terminal belonging to `fileSessionId`, initialized to the file
+   * session's current directory and effective login identity.
+   * @param fileSessionId Owning file session tab identifier.
+   */
+  const openSplitTerminal = (fileSessionId: string) => {
+    const host = sessionsRef.current.find((candidate) => candidate.id === fileSessionId)
+    if (!host || host.kind !== 'files' || host.status !== 'connected') return
+    if (sessionsRef.current.some((candidate) => candidate.hostSessionId === fileSessionId)) return
+    const profile = profiles.find((candidate) => candidate.id === host.profileId)
+    if (!profile) return
+    const terminalIdentity: FileIdentity = host.fileIdentity ?? 'login'
+    const rootSourceSessionId = host.fileIdentity === 'sudo-root' ? host.id : undefined
+    const terminalSession: SessionTab = {
+      id: crypto.randomUUID(),
+      profileId: profile.id,
+      kind: 'terminal',
+      hostSessionId: host.id,
+      terminalIdentity,
+      status: 'connecting',
+      currentPath: '',
+      startPath: host.currentPath || '/',
+      rootSourceSessionId,
+      entries: [],
+      selectedPaths: [],
+      loading: false,
+      viewMode: viewModeDefault,
+      sort: { column: 'name', direction: 'ascending' },
+      highlightedPath: null,
+      history: [],
+      historyIndex: -1,
+      error: null,
+    }
+    const nextSessions = [...sessionsRef.current, terminalSession]
+    sessionsRef.current = nextSessions
+    setSessions(nextSessions)
+    void connectSession(terminalSession, profile)
+  }
+
+  /** Closes and disconnects the embedded SSH terminal owned by `fileSessionId`, if open. */
+  const closeSplitTerminal = (fileSessionId: string) => {
+    const embedded = sessionsRef.current.find((candidate) => candidate.hostSessionId === fileSessionId)
+    if (embedded) performCloseSession(embedded.id)
+  }
+
+  /** Toggles the embedded SSH terminal for `fileSessionId`; closing immediately disconnects it. */
+  const toggleSplitTerminal = (fileSessionId: string) => {
+    if (sessionsRef.current.some((candidate) => candidate.hostSessionId === fileSessionId)) {
+      closeSplitTerminal(fileSessionId)
+    } else {
+      openSplitTerminal(fileSessionId)
+    }
+  }
+
   const reconnectSession = (sessionId: string) => {
     const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
     const profile = profiles.find((candidate) => candidate.id === session?.profileId)
     if (!session || !profile) return
+    if (session.hostSessionId) {
+      const host = sessionsRef.current.find((candidate) => candidate.id === session.hostSessionId)
+      const startPath = host?.currentPath || session.startPath || '/'
+      const terminalIdentity: FileIdentity = host?.fileIdentity ?? 'login'
+      const rootSourceSessionId = host?.fileIdentity === 'sudo-root' ? host.id : undefined
+      const updated: SessionTab = { ...session, startPath, rootSourceSessionId, terminalIdentity }
+      patchSession(session.id, { startPath, rootSourceSessionId, terminalIdentity })
+      void connectSession(updated, profile)
+      return
+    }
     setActiveSessionId(session.id)
     void connectSession(session, profile)
   }
 
-  /** Closes the tab immediately and disconnects its SSH session. */
+  /** Closes the session (and any embedded split terminals it owns) immediately and disconnects SSH. */
   const performCloseSession = (sessionId: string) => {
     const previousSessions = sessionsRef.current
     const closing = previousSessions.find((session) => session.id === sessionId)
     if (!closing) return
-    connectionAttempts.current.get(sessionId)?.abort()
-    const previousIndex = previousSessions.findIndex((session) => session.id === sessionId)
-    directoryLoadIdsRef.current.delete(sessionId)
-    const remaining = previousSessions.filter((session) => session.id !== sessionId)
+    const ownedEmbedded = previousSessions.filter((session) => session.hostSessionId === sessionId)
+    const closingIds = new Set([sessionId, ...ownedEmbedded.map((session) => session.id)])
+    for (const id of closingIds) {
+      connectionAttempts.current.get(id)?.abort()
+      directoryLoadIdsRef.current.delete(id)
+      workspaceActionsRef.current.delete(id)
+    }
+    const previousTopLevel = previousSessions.filter((session) => !session.hostSessionId)
+    const previousIndex = previousTopLevel.findIndex((session) => session.id === sessionId)
+    const remaining = previousSessions.filter((session) => !closingIds.has(session.id))
     sessionsRef.current = remaining
     setSessions(remaining)
-    setPendingHostKeys((current) => current.filter((pending) => pending.sessionId !== sessionId))
-    removeSessionWorkspaceState([sessionId])
-    removeSessionScriptStates([sessionId])
-    workspaceActionsRef.current.delete(sessionId)
+    setPendingHostKeys((current) => current.filter((pending) => !closingIds.has(pending.sessionId)))
+    removeSessionWorkspaceState([...closingIds])
+    removeSessionScriptStates([...closingIds])
     if (activeSessionId === sessionId) {
-      const next = remaining[previousIndex] ?? remaining[previousIndex - 1]
+      const remainingTopLevel = remaining.filter((session) => !session.hostSessionId)
+      const next = remainingTopLevel[previousIndex] ?? remainingTopLevel[previousIndex - 1]
       setActiveSessionId(next?.id ?? null)
     }
-    setBrowserContextMenu(null)
-    setSessionContextMenu(null)
-    void window.remoteFiles.disconnect(sessionId).catch((error) => showToast('error', errorMessage(error)))
+    if (!closing.hostSessionId) {
+      setBrowserContextMenu(null)
+      setSessionContextMenu(null)
+    }
+    for (const id of closingIds) {
+      void window.remoteFiles.disconnect(id).catch((error) => showToast('error', errorMessage(error)))
+    }
   }
 
   /** Checks whether closing `sessionId` would interrupt active server transfers or remote ops before closing. */
@@ -409,6 +511,9 @@ export function useSessionOperations({
     openSessionContextMenu,
     handleSessionTabContextMenuKeyDown,
     reconnectSession,
+    openSplitTerminal,
+    closeSplitTerminal,
+    toggleSplitTerminal,
     closeSession,
     closeSessionConfirmation,
     confirmCloseSession,

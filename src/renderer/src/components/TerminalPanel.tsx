@@ -225,20 +225,24 @@ export default function TerminalPanel({ sessionId, active, connected, copyOnSele
     const host = hostRef.current
     const fit = fitRef.current
     if (!host || !fit || !active || !connected) return
+    let disposed = false
     const resize = () => {
-      if (!host.clientWidth || !host.clientHeight) return
+      if (disposed || !connectedRef.current || !host.clientWidth || !host.clientHeight) return
       fit.fit()
       const terminal = terminalRef.current
       if (!terminal) return
       void window.remoteFiles.resizeTerminal(sessionId, terminal.cols, terminal.rows).catch((error: unknown) => {
-        onError(errorMessage(error))
+        if (!disposed && connectedRef.current) onError(errorMessage(error))
       })
     }
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(host)
     terminalRef.current?.focus()
-    return () => observer.disconnect()
+    return () => {
+      disposed = true
+      observer.disconnect()
+    }
   }, [active, connected, sessionId, onError])
 
   const screen = terminalRef.current?.element?.querySelector<HTMLElement>('.xterm-screen')

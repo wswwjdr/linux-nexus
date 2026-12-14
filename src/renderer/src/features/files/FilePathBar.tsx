@@ -1,6 +1,6 @@
 import { useLanguage } from '@/i18n'
 import { renderMessage, tr } from '@shared/i18n/messages'
-import { ArrowUp, Check, ChevronRight, Folder, House, LayoutGrid, List, LoaderCircle, Pencil, X } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Folder, House, LayoutGrid, List, LoaderCircle, Pencil, Shield, User, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { FileIdentity } from '@shared/types'
 import type { FileViewMode } from '@/app-types'
@@ -15,6 +15,7 @@ export interface Breadcrumb {
 interface FilePathBarProps {
   sessionId: string
   fileIdentity: FileIdentity | undefined
+  identityMismatchBadge?: { identity: FileIdentity; username: string } | null
   currentPath: string
   breadcrumbs: Breadcrumb[]
   viewMode: FileViewMode
@@ -162,6 +163,7 @@ export default function FilePathBar(props: FilePathBarProps) {
  */
 function FilePathBarContent({
   sessionId,
+  identityMismatchBadge,
   currentPath,
   breadcrumbs,
   viewMode,
@@ -173,6 +175,14 @@ function FilePathBarContent({
   useLanguage()
   const [pathEditing, setPathEditing] = useState(false)
   const closeEditor = useCallback(() => setPathEditing(false), [])
+  const fileIdentityLabel = identityMismatchBadge
+    ? identityMismatchBadge.identity === 'sudo-root'
+      ? 'sudo root'
+      : identityMismatchBadge.identity === 'root-login'
+        ? tr('common.rootLogin')
+        : identityMismatchBadge.username
+    : null
+  const fileIdentityElevated = identityMismatchBadge?.identity === 'sudo-root' || identityMismatchBadge?.identity === 'root-login'
 
   return (
     <div className="pathbar">
@@ -208,6 +218,16 @@ function FilePathBarContent({
         </>
       )}
       <div className="pathbar-tools">
+        {fileIdentityLabel && (
+          <span
+            className={'identity-badge ' + (fileIdentityElevated ? 'elevated' : 'login')}
+            role="status"
+            title={tr('connections.fileIdentityDiffersTooltip', { identity: fileIdentityLabel })}
+          >
+            {fileIdentityElevated ? <Shield size={11} aria-hidden="true" /> : <User size={11} aria-hidden="true" />}
+            {tr('connections.fileIdentityBadge', { identity: fileIdentityLabel })}
+          </span>
+        )}
         <div className="view-toggle" role="group" aria-label={tr('files.fileView')}>
           <button className="view-toggle-button" title={tr('settings.iconView')} aria-label={tr('settings.iconView')} aria-pressed={viewMode === 'icons'} onClick={() => onViewModeChange('icons')}>
             <LayoutGrid size={16} />

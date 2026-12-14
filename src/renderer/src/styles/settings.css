@@ -237,6 +237,10 @@
   margin: 0;
 }
 
+.settings-split-position {
+  margin-top: 14px;
+}
+
 .settings-content .settings-performance-grid {
   grid-template-columns: 1fr;
 }

@@ -17,6 +17,7 @@ export interface StartupConnection {
 }
 
 export type ThemeMode = 'dark' | 'light' | 'system'
+export type SplitTerminalOrientation = 'bottom' | 'right'
 
 export interface AppSettings {
   general: {
@@ -24,6 +25,7 @@ export interface AppSettings {
     theme: ThemeMode
     startupConnection: StartupConnection | null
     sshCopyOnSelect: boolean
+    splitTerminalOrientation: SplitTerminalOrientation
   }
   files: {
     defaultView: 'icons' | 'details'
