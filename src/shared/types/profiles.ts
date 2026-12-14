@@ -1,4 +1,13 @@
 import { type MessageValue } from '../i18n/messages'
+
+export const SERVER_COLOR_IDS = ['indigo', 'emerald', 'sky', 'amber', 'rose', 'violet', 'teal', 'slate'] as const
+export type ServerColor = (typeof SERVER_COLOR_IDS)[number]
+
+/** Reports whether `value` is a supported server accent color identifier. */
+export function isServerColor(value: unknown): value is ServerColor {
+  return typeof value === 'string' && (SERVER_COLOR_IDS as readonly string[]).includes(value)
+}
+
 export interface ServerProfile {
   id: string
   name: string
@@ -6,6 +15,8 @@ export interface ServerProfile {
   port: number
   username: string
   pinned: boolean
+  group?: string
+  color?: ServerColor
 }
 
 export interface CommandAlias {

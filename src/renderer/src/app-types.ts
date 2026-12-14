@@ -1,6 +1,6 @@
 import { type LanguagePreference } from '@shared/i18n/languages'
 import { type MessageValue } from '@shared/i18n/messages'
-import type { CommandAlias, FileIdentity, LogPreviewPage, PerformanceThresholds, FileTypeExtensions, PreviewLimits, PreviewResult, RemoteEntry, ScriptExecutionRequest, ServerProfile, SessionKind, ThemeMode } from '@shared/types'
+import type { CommandAlias, FileIdentity, LogPreviewPage, PerformanceThresholds, FileTypeExtensions, PreviewLimits, PreviewResult, RemoteEntry, ScriptExecutionRequest, ServerColor, ServerProfile, SessionKind, ThemeMode } from '@shared/types'
 import type { FileContextMenuTarget } from './features/files/file-menu'
 
 export interface ProfileForm {
@@ -10,6 +10,8 @@ export interface ProfileForm {
   port: string
   username: string
   password: string
+  group: string
+  color: ServerColor
 }
 
 export interface PendingHostKey {
@@ -38,6 +40,8 @@ export interface SessionTab {
   kind: SessionKind
   fileIdentity?: FileIdentity
   assistantOpen?: boolean
+  splitTerminalOpen?: boolean
+  splitTerminalOrientation?: 'bottom' | 'right'
   status: 'connecting' | 'connected' | 'disconnected' | 'awaiting-trust'
   currentPath: string
   startPath: string

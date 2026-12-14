@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import type { CommandAliasSnapshot, ServerProfile } from '@shared/types'
+import { isServerColor } from '@shared/types/profiles'
 import { atomicWriteJson } from './json-store'
 import { configureSettingsStore } from './settings-store'
 import { normalizeStoredCommandAliases } from '@shared/command-aliases'
@@ -41,14 +42,18 @@ function validateStoredState(value: unknown, verifyPasswordCiphertexts = false):
   }
 
   const profileIds = new Set<string>()
+  const allowedProfileKeys = new Set(['id', 'name', 'host', 'port', 'username', 'pinned', 'group', 'color'])
   for (const profile of value.profiles) {
-    if (!isRecord(profile) || !hasExactKeys(profile, ['id', 'name', 'host', 'port', 'username', 'pinned'])
+    if (!isRecord(profile)
+      || !Object.keys(profile).every((key) => allowedProfileKeys.has(key))
       || typeof profile.id !== 'string' || !profile.id
       || typeof profile.name !== 'string' || !profile.name.trim()
       || typeof profile.host !== 'string' || !profile.host.trim()
       || !Number.isInteger(profile.port) || (profile.port as number) < 1 || (profile.port as number) > 65535
       || typeof profile.username !== 'string' || !profile.username.trim()
       || typeof profile.pinned !== 'boolean'
+      || (profile.group !== undefined && (typeof profile.group !== 'string' || !profile.group.trim() || profile.group.trim().length > 40))
+      || (profile.color !== undefined && !isServerColor(profile.color))
       || profileIds.has(profile.id)) {
       throw new LocalizedError(msg('errors.serverConfigurationContainsInvalidOrDuplicateConnections'))
     }

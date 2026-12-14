@@ -15,7 +15,7 @@ import { readAppSettings } from './settings-store'
 import { configureStateFiles, readState } from './state-store'
 import { configureAssistantStorage } from './assistant-storage'
 import { stopAllAssistantTasks } from './assistant-runtime'
-import { applyTheme, themeBackgroundColor } from './theme'
+import { applyTheme, themeBackgroundColor, titleBarOverlayOptions } from './theme'
 import { configurePerformanceMonitorInterval, stopAllPerformanceMonitors } from './performance-monitor'
 import { publishWindowLayoutChanges } from './window-layout'
 import { cleanUpLocalEdits, prepareLocalEditExit, recheckLocalEdits, resumeLocalEdits } from './local-edits'
@@ -83,11 +83,14 @@ function createWindow(): void {
     : join(app.getAppPath(), 'resources', 'app.ico')
   const window = new BrowserWindow({
     show: false,
-    width: 1160,
-    height: 760,
+    width: 1240,
+    height: 800,
     minWidth: 820,
     minHeight: 560,
     backgroundColor: themeBackgroundColor(),
+    ...(process.platform === 'win32'
+      ? { titleBarStyle: 'hidden', titleBarOverlay: titleBarOverlayOptions() }
+      : {}),
     title: 'Linux Nexus',
     icon: iconPath,
     webPreferences: {

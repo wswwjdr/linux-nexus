@@ -37,7 +37,7 @@ const extensions = z.array(z.string()).transform((values) => [...new Set(values.
 export const settingsDomains = {
   general: z.strictObject({
     language: z.enum(['system', 'zh-CN', 'en']),
-    theme: z.enum(['light', 'dark', 'cream']),
+    theme: z.enum(['dark', 'light', 'system']),
     startupConnection: z.strictObject({ profileId: z.string().min(1), kind: z.enum(['files', 'terminal']) }).nullable(),
     sshCopyOnSelect: z.boolean(),
   }),
@@ -79,7 +79,7 @@ export const appSettingsUpdateSchema = z.discriminatedUnion('domain', [
 /** Creates independent defaults for every application settings domain. @returns Fresh settings. */
 export function defaultAppSettings(): AppSettings {
   return {
-    general: { language: 'system', theme: 'light', startupConnection: null, sshCopyOnSelect: false },
+    general: { language: 'system', theme: 'dark', startupConnection: null, sshCopyOnSelect: false },
     files: {
       defaultView: 'details',
       previewLimits: { ...DEFAULT_PREVIEW_LIMITS },

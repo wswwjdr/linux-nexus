@@ -2,6 +2,7 @@ import { renderMessage, tr } from '@shared/i18n/messages'
 import { useLanguage } from '@/i18n'
 import type { ComponentProps, RefObject } from 'react'
 import { AssistantSplit } from '../files/AssistantSplit'
+import { SplitTerminalLayout } from '../files/SplitTerminalPane'
 import { Cloud, Copy, LoaderCircle } from 'lucide-react'
 import FileBrowser from '../files/FileBrowser'
 import FileSessionWorkspace from '../files/FileSessionWorkspace'
@@ -20,9 +21,7 @@ import type {
   SortColumn,
 } from '../../app-types'
 import type { useSessionOperations } from './useSessionOperations'
-import SessionTabBar from './SessionTabBar'
 import type { useRemoteOperations } from '../remote-files/useRemoteOperations'
-import type { useProfileManagement } from '../../hooks/useProfileManagement'
 import type { ScriptCommandDialog } from '../files/useScriptExecution'
 
 type FileBrowserProps = ComponentProps<typeof FileBrowser>
@@ -31,15 +30,16 @@ type ServerListProps = ComponentProps<typeof ServerList>
 type TerminalPanelProps = ComponentProps<typeof TerminalPanel>
 type SessionOperations = ReturnType<typeof useSessionOperations>
 type RemoteOperations = ReturnType<typeof useRemoteOperations>
-type ProfileOperations = ReturnType<typeof useProfileManagement>
 
 interface SessionWorkspaceState {
   sessions: SessionTab[]
   profiles: ServerProfile[]
   offlineProfiles: ServerListProps['profiles']
+  activeSessionCounts: Record<string, number>
   activeSession: SessionTab | null
   activeSessionId: string | null
   connectedSessionId: string | null
+  connectedProfile: ServerProfile | null
   currentPath: string
   entries: RemoteEntry[]
   loading: boolean
@@ -78,6 +78,7 @@ interface SessionWorkspaceActions {
   terminal: {
     onReconnect: SessionOperations['reconnectSession']
     onError: TerminalPanelProps['onError']
+    onOpenFullTab: () => void
   }
   fileWorkspace: Pick<FileWorkspaceProps,
     'showToast' | 'onSearchOpenChange' | 'onWorkspaceOpenChange' | 'onBlockingChange'
@@ -85,7 +86,6 @@ interface SessionWorkspaceActions {
     | 'onSubmitScriptCommand' | 'onCloseScriptExecution' | 'onStopScriptExecution'
     | 'onMenuAction' | 'onOpenExternalLink' | 'onAddAssistantSelection'>
   loadDirectory: (sessionId: string, remotePath: string) => Promise<boolean>
-  setSessionChooserOpen: (open: boolean) => void
   onMinimizeTaskPanel: () => void
   onCancelTask: (taskId: string) => void
   onCancelTaskChild: (taskId: string, childId: string) => void
@@ -106,23 +106,24 @@ interface SessionWorkspaceViewProps {
   contextMenuAnchorRef: RefObject<HTMLElement | null>
 }
 
-/** Displays the session tabs and their workspaces. @param props Workspace state, actions, and menu refs. @returns The active workspace and mounted session panels. */
+/**
+ * Displays the active session workspace (Server Console, File Browser with optional Split Terminal
+ * and AI Assistant, or full SSH Terminal), plus docked task center and context menus.
+ * @param props Workspace state, actions, optional assistant renderer, and menu refs.
+ * @returns The active workspace content area.
+ */
 export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
   useLanguage()
   const { state, actions, sessionContextMenuRef, contextMenuAnchorRef } = props
   const {
-    sessions, profiles, offlineProfiles, activeSession, activeSessionId, connectedSessionId,
-    currentPath, entries, loading, viewMode, breadcrumbs, sort, sortedEntries,
-    clipboard, canPasteRemote, cutPaths,
-    highlightedPath, sessionContextMenu, browserContextMenu, searchOpenSessionIds,
-    scriptCommandDialogs, scriptExecutionDialogs,
-    fileTypeExtensions, sshCopyOnSelect, fileTasks, taskPanelOpen, expandedFolderIds, childrenByTaskId,
+    sessions, profiles, offlineProfiles, activeSessionCounts, activeSession, activeSessionId,
+    connectedSessionId, connectedProfile, currentPath, entries, loading, viewMode, breadcrumbs,
+    sort, sortedEntries, clipboard, canPasteRemote, cutPaths, highlightedPath,
+    sessionContextMenu, browserContextMenu, searchOpenSessionIds,
+    scriptCommandDialogs, scriptExecutionDialogs, fileTypeExtensions, sshCopyOnSelect,
+    fileTasks, taskPanelOpen, expandedFolderIds, childrenByTaskId,
   } = state
-  const {
-    duplicateSession,
-    reconnectSession,
-    navigate,
-  } = actions.sessions
+  const { duplicateSession, reconnectSession, navigate } = actions.sessions
   const {
     requestRemoteEntriesDeletion,
     beginRemoteMove,
@@ -131,14 +132,11 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     clearRemoteClipboard,
   } = actions.remoteFiles
   const {
-    onOpenEntryContextMenu,
-    onOpenDirectoryContextMenu,
-    onDropUpload,
+    onOpenEntryContextMenu: openEntryContextMenu,
+    onOpenDirectoryContextMenu: openDirectoryContextMenu,
+    onDropUpload: uploadDroppedEntries,
     onError,
   } = actions.browser
-  const openEntryContextMenu = onOpenEntryContextMenu
-  const openDirectoryContextMenu = onOpenDirectoryContextMenu
-  const uploadDroppedEntries = onDropUpload
   const { onAdd, onConnect, onEdit, onSetPinned, onDelete } = actions.serverList
   const {
     showToast,
@@ -151,11 +149,10 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     onSubmitScriptCommand,
     onCloseScriptExecution,
     onStopScriptExecution,
-    onMenuAction,
+    onMenuAction: dispatchFileMenuAction,
     onOpenExternalLink,
   } = actions.fileWorkspace
   const {
-    setSessionChooserOpen,
     onMinimizeTaskPanel,
     onCancelTask,
     onCancelTaskChild,
@@ -164,75 +161,96 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     onDismissTask,
     onClearFinishedTasks,
     onCloseBrowserContextMenu,
+    toggleSort,
+    patchSession,
   } = actions
-  const toggleSort = actions.toggleSort
-  const patchSession = actions.patchSession
   const reportTerminalError = actions.terminal.onError
-  const dispatchFileMenuAction = onMenuAction
 
   return (
     <>
-        <SessionTabBar
-          sessions={sessions}
-          profiles={profiles}
-          activeSessionId={activeSessionId}
-          actions={actions.sessions}
-          onAdd={() => setSessionChooserOpen(true)}
-        />
-
-        {sessionContextMenu && (
-          <div
-            className="browser-context-menu session-context-menu"
-            ref={sessionContextMenuRef}
-            role="menu"
-            aria-label={tr('connections.sessionActions')}
-            style={{ left: sessionContextMenu.x, top: sessionContextMenu.y }}
-            onContextMenu={(event) => event.preventDefault()}
+      {sessionContextMenu && (
+        <div
+          className="browser-context-menu session-context-menu"
+          ref={sessionContextMenuRef}
+          role="menu"
+          aria-label={tr('connections.sessionActions')}
+          style={{ left: sessionContextMenu.x, top: sessionContextMenu.y }}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          <button
+            type="button"
+            className="entry-context-action"
+            role="menuitem"
+            onClick={() => duplicateSession(sessionContextMenu.sessionId)}
           >
-            <button className="entry-context-action" role="menuitem" onClick={() => duplicateSession(sessionContextMenu.sessionId)}>
-              <Copy size={16} />{tr('connections.duplicateSession')}</button>
-          </div>
-        )}
+            <Copy size={15} />
+            {tr('connections.duplicateSession')}
+          </button>
+        </div>
+      )}
 
-        <div className="session-content">
+      <div className="session-content">
         {activeSession?.kind === 'files' && connectedSessionId ? (
-          <div className="files-session-panel" id={'session-panel-' + activeSession.id} role="tabpanel" aria-labelledby={'session-tab-' + activeSession.id}>
+          <div
+            className="files-session-panel"
+            id={'session-panel-' + activeSession.id}
+            role="tabpanel"
+            aria-labelledby={'session-tab-' + activeSession.id}
+          >
             <AssistantSplit assistant={props.assistant}>
-            <FileBrowser
-              sessionId={connectedSessionId}
-              fileIdentity={activeSession.fileIdentity}
-              currentPath={currentPath}
-              entries={entries}
-              loading={loading}
-              viewMode={viewMode}
-              breadcrumbs={breadcrumbs}
-              sort={sort}
-              sortedEntries={sortedEntries}
-              selectedPaths={activeSession.selectedPaths}
-              clipboard={clipboard}
-              canPaste={canPasteRemote}
-              cutPaths={cutPaths}
-              highlightedPath={highlightedPath}
-              onViewModeChange={(mode) => patchSession(activeSession.id, { viewMode: mode })}
-              onNavigate={navigate}
-              onOpenFile={actions.browser.onOpenFile}
-              onToggleSort={toggleSort}
-              onSelectedPathsChange={(selectedPaths) => patchSession(activeSession.id, { selectedPaths })}
-              onOpenEntryContextMenu={openEntryContextMenu}
-              onOpenDirectoryContextMenu={openDirectoryContextMenu}
-              onDeleteEntries={requestRemoteEntriesDeletion}
-              onDropUpload={uploadDroppedEntries}
-              onDropMove={beginRemoteMove}
-              onPasteClipboard={pasteCurrentDirectory}
-              onRemoveClipboardItem={removeClipboardItem}
-              onClearClipboard={clearRemoteClipboard}
-              onError={onError}
-            />
+              <SplitTerminalLayout
+                open={Boolean(activeSession.splitTerminalOpen)}
+                orientation={activeSession.splitTerminalOrientation ?? 'bottom'}
+                active={activeSessionId === activeSession.id && activeSession.status === 'connected'}
+                parentSessionId={activeSession.id}
+                profile={connectedProfile}
+                currentPath={currentPath}
+                fileIdentity={activeSession.fileIdentity}
+                copyOnSelect={sshCopyOnSelect}
+                onToggleOrientation={() => patchSession(activeSession.id, {
+                  splitTerminalOrientation: (activeSession.splitTerminalOrientation ?? 'bottom') === 'bottom' ? 'right' : 'bottom',
+                })}
+                onOpenFullTab={actions.terminal.onOpenFullTab}
+                onClose={() => patchSession(activeSession.id, { splitTerminalOpen: false })}
+                onError={reportTerminalError}
+              >
+                <FileBrowser
+                  sessionId={connectedSessionId}
+                  fileIdentity={activeSession.fileIdentity}
+                  currentPath={currentPath}
+                  entries={entries}
+                  loading={loading}
+                  viewMode={viewMode}
+                  breadcrumbs={breadcrumbs}
+                  sort={sort}
+                  sortedEntries={sortedEntries}
+                  selectedPaths={activeSession.selectedPaths}
+                  clipboard={clipboard}
+                  canPaste={canPasteRemote}
+                  cutPaths={cutPaths}
+                  highlightedPath={highlightedPath}
+                  onViewModeChange={(mode) => patchSession(activeSession.id, { viewMode: mode })}
+                  onNavigate={navigate}
+                  onOpenFile={actions.browser.onOpenFile}
+                  onToggleSort={toggleSort}
+                  onSelectedPathsChange={(selectedPaths) => patchSession(activeSession.id, { selectedPaths })}
+                  onOpenEntryContextMenu={openEntryContextMenu}
+                  onOpenDirectoryContextMenu={openDirectoryContextMenu}
+                  onDeleteEntries={requestRemoteEntriesDeletion}
+                  onDropUpload={uploadDroppedEntries}
+                  onDropMove={beginRemoteMove}
+                  onPasteClipboard={pasteCurrentDirectory}
+                  onRemoveClipboardItem={removeClipboardItem}
+                  onClearClipboard={clearRemoteClipboard}
+                  onError={onError}
+                />
+              </SplitTerminalLayout>
             </AssistantSplit>
           </div>
         ) : !activeSession ? (
           <ServerList
             profiles={offlineProfiles}
+            activeSessionCounts={activeSessionCounts}
             connectionPending={false}
             onAdd={onAdd}
             onConnect={onConnect}
@@ -241,11 +259,22 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
             onDelete={onDelete}
           />
         ) : activeSession?.kind === 'terminal' ? null : activeSession ? (
-          <div className="session-connection-state" id={'session-panel-' + activeSession.id} role="tabpanel" aria-labelledby={'session-tab-' + activeSession.id}>
-            {activeSession.status === 'connecting' ? <LoaderCircle className="spin" size={20} /> : <Cloud size={20} />}
-            <strong>{activeSession.status === 'connecting' ? tr('connections.connectingToServer') : tr('connections.sessionDisconnected')}</strong>
+          <div
+            className="session-connection-state"
+            id={'session-panel-' + activeSession.id}
+            role="tabpanel"
+            aria-labelledby={'session-tab-' + activeSession.id}
+          >
+            {activeSession.status === 'connecting' ? <LoaderCircle className="spin" size={22} /> : <Cloud size={22} />}
+            <strong>
+              {activeSession.status === 'connecting' ? tr('connections.connectingToServer') : tr('connections.sessionDisconnected')}
+            </strong>
             {activeSession.error && <span>{renderMessage(activeSession.error)}</span>}
-            {activeSession.status === 'disconnected' && <button className="text-button" onClick={() => reconnectSession(activeSession.id)}>{tr('common.reconnect')}</button>}
+            {activeSession.status === 'disconnected' && (
+              <button type="button" className="primary-button" onClick={() => reconnectSession(activeSession.id)}>
+                {tr('common.reconnect')}
+              </button>
+            )}
           </div>
         ) : null}
 
@@ -261,8 +290,16 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
             >
               {session.status !== 'connected' && (
                 <div className={'terminal-session-notice ' + session.status}>
-                  {renderMessage(session.error ?? (session.status === 'connecting' ? tr('connections.connectingToSshTerminal') : tr('connections.awaitingServerFingerprintVerification')))}
-                  {session.status === 'disconnected' && <button className="text-button" onClick={() => reconnectSession(session.id)}>{tr('common.reconnect')}</button>}
+                  {renderMessage(
+                    session.error ?? (session.status === 'connecting'
+                      ? tr('connections.connectingToSshTerminal')
+                      : tr('connections.awaitingServerFingerprintVerification')),
+                  )}
+                  {session.status === 'disconnected' && (
+                    <button type="button" className="text-button" onClick={() => reconnectSession(session.id)}>
+                      {tr('common.reconnect')}
+                    </button>
+                  )}
                 </div>
               )}
               <TerminalPanel
@@ -319,22 +356,21 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
             onClose={onCloseBrowserContextMenu}
           />
         )}
+      </div>
 
-        </div>
-
-        <FileTaskCenterPanel
-          open={taskPanelOpen}
-          tasks={fileTasks}
-          expandedFolderIds={expandedFolderIds}
-          childrenByTaskId={childrenByTaskId}
-          onMinimize={onMinimizeTaskPanel}
-          onCancel={onCancelTask}
-          onCancelChild={onCancelTaskChild}
-          onCancelAll={onCancelAllTasks}
-          onToggleFolderChildren={onToggleFolderChildren}
-          onDismiss={onDismissTask}
-          onClearFinished={onClearFinishedTasks}
-        />
+      <FileTaskCenterPanel
+        open={taskPanelOpen}
+        tasks={fileTasks}
+        expandedFolderIds={expandedFolderIds}
+        childrenByTaskId={childrenByTaskId}
+        onMinimize={onMinimizeTaskPanel}
+        onCancel={onCancelTask}
+        onCancelChild={onCancelTaskChild}
+        onCancelAll={onCancelAllTasks}
+        onToggleFolderChildren={onToggleFolderChildren}
+        onDismiss={onDismissTask}
+        onClearFinished={onClearFinishedTasks}
+      />
     </>
   )
 }

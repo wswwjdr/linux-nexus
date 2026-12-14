@@ -10,8 +10,8 @@ import {
   LayoutGrid,
   List,
   LoaderCircle,
+  Monitor,
   Moon,
-  Palette,
   Plus,
   RefreshCw,
   Sun,
@@ -84,30 +84,39 @@ function GeneralSettings(props: SettingsPageProps) {
         >
           <button
             type="button"
-            className="settings-view-option"
-            aria-pressed={settingsForm.theme === 'light'}
-            onClick={() => onUpdateTheme('light')}
-          >
-            <Sun size={15} />
-            {tr('settings.silver')}
-          </button>
-          <button
-            type="button"
-            className="settings-view-option"
+            className="settings-view-option settings-theme-card"
             aria-pressed={settingsForm.theme === 'dark'}
             onClick={() => onUpdateTheme('dark')}
           >
-            <Moon size={15} />
-            {tr('settings.graphite')}
+            <span className="theme-preview-swatch theme-preview-dark" aria-hidden="true" />
+            <span className="theme-option-label">
+              <Moon size={14} />
+              {tr('settings.darkTheme')}
+            </span>
           </button>
           <button
             type="button"
-            className="settings-view-option"
-            aria-pressed={settingsForm.theme === 'cream'}
-            onClick={() => onUpdateTheme('cream')}
+            className="settings-view-option settings-theme-card"
+            aria-pressed={settingsForm.theme === 'light'}
+            onClick={() => onUpdateTheme('light')}
           >
-            <Palette size={15} />
-            {tr('settings.cream')}
+            <span className="theme-preview-swatch theme-preview-light" aria-hidden="true" />
+            <span className="theme-option-label">
+              <Sun size={14} />
+              {tr('settings.lightTheme')}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="settings-view-option settings-theme-card"
+            aria-pressed={settingsForm.theme === 'system'}
+            onClick={() => onUpdateTheme('system')}
+          >
+            <span className="theme-preview-swatch theme-preview-system" aria-hidden="true" />
+            <span className="theme-option-label">
+              <Monitor size={14} />
+              {tr('settings.systemTheme')}
+            </span>
           </button>
         </div>
       </fieldset>

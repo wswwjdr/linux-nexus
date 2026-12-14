@@ -2,8 +2,11 @@ import { useApplicationSettings } from './hooks/useApplicationSettings'
 import { LocalizedError, type MessageValue, msg, tr } from '@shared/i18n/messages'
 import { useLanguage } from '@/i18n'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { Bot, Cloud, FilePenLine, FileUp, FolderOpen, FolderUp, House, Keyboard, LoaderCircle, RefreshCw, Search, Settings, Shield, Terminal } from 'lucide-react'
+import { LoaderCircle } from 'lucide-react'
 import GlobalToast from './GlobalToast'
+import TitleBar from './components/TitleBar'
+import WorkspaceToolbar from './components/WorkspaceToolbar'
+import StatusBar from './components/StatusBar'
 import type { SessionFileWorkspaceActions } from './features/files/FileSessionWorkspace'
 import { useScriptExecution } from './features/files/useScriptExecution'
 import type { AssistantTurn } from '@shared/types/assistant'
@@ -22,8 +25,6 @@ import RemoteEntryRenameDialog from './components/RemoteEntryRenameDialog'
 import RemoteEntryPropertiesDialog from './components/RemoteEntryPropertiesDialog'
 import SessionChooser from './components/SessionChooser'
 import ShortcutGuideDialog from './components/ShortcutGuideDialog'
-import PerformanceMonitor from './components/PerformanceMonitor'
-import FileTaskCenterButton from './components/FileTaskCenterButton'
 import { useFileTasks } from './hooks/useFileTasks'
 import { useTransfers } from './hooks/useTransfers'
 import { useToasts } from './hooks/useToasts'
@@ -162,6 +163,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
   } = useFileListing({ activeSession, viewModeDefault, patchSession })
   const {
     state: performanceMonitorState,
+    history: performanceHistory,
     panelOpen: performancePanelOpen,
     setPanelOpen: setPerformancePanelOpen,
     setEnabled: setPerformanceEnabled,
@@ -261,6 +263,14 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
       }
     },
   })
+
+  const activeSessionCounts = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const session of sessions) {
+      counts[session.profileId] = (counts[session.profileId] ?? 0) + 1
+    }
+    return counts
+  }, [sessions])
 
   const connectedProfile = useMemo(
     () => profiles.find((profile) => profile.id === activeSession?.profileId) ?? null,
@@ -704,123 +714,71 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
       movePathHistory(event.button === 3 ? -1 : 1)
     }}>
       <main className="main-area">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button
-              className="icon-button toolbar-button"
-              title={tr('common.home')}
-              aria-label={tr('common.home')}
-              disabled={!activeSession}
-              onClick={goHome}
-            >
-              <House size={16} />
-            </button>
-            <button
-              className="icon-button toolbar-button"
-              title={tr('common.settings')}
-              aria-label={tr('common.settings')}
-              onClick={openSettings}
-            >
-              <Settings size={16} />
-            </button>
-            <button
-              className="icon-button toolbar-button"
-              title={tr('common.keyboardShortcuts')}
-              aria-label={tr('common.keyboardShortcuts')}
-              onClick={() => setShortcutGuideOpen(true)}
-            >
-              <Keyboard size={16} />
-            </button>
-            {connectedProfile && <span className="topbar-separator" />}
-            {connectedProfile && <span className="connected-host"><Cloud size={14} /> {connectedProfile.username}@{connectedProfile.host}</span>}
-            {activeSession && activeSession.status !== 'connected' && (
-              <span className={'active-session-status ' + activeSession.status}>
-                {activeSession.status === 'connecting' ? tr('common.connecting')
-                  : activeSession.status === 'awaiting-trust' ? tr('common.awaitingFingerprintVerification')
-                    : tr('common.disconnected')}
-              </span>
-            )}
-          </div>
-          <div className="topbar-actions">
-            {localEdits.length > 0 && (
-              <button type="button" className="icon-button toolbar-button local-edits-button" title={tr('localEdit.title')}
-                aria-label={tr('localEdit.title')} onClick={() => setLocalEditsOpen(true)}>
-                <FilePenLine size={16} />
-                {(hasLocalEditConflict || localEdits.some(edit => edit.state === 'modified')) && (
-                  <span className={hasLocalEditConflict ? 'local-edits-indicator conflict' : 'local-edits-indicator'} />
-                )}
-              </button>
-            )}
-            {connectedProfileId && (
-              <>
-                <FileTaskCenterButton
-                  tasks={fileTasks.serverTasks}
-                  overallPercent={fileTasks.overallPercent}
-                  totalBytesPerSecond={fileTasks.totalBytesPerSecond}
-                  open={fileTasks.panelOpen}
-                  onToggle={fileTasks.togglePanel}
-                />
-                <PerformanceMonitor
-                  state={performanceMonitorState}
-                  thresholds={performanceThresholds}
-                  open={performancePanelOpen}
-                  onOpenChange={setPerformancePanelOpen}
-                  onEnabledChange={setPerformanceEnabled}
-                  onRefresh={refreshPerformance}
-                />
-              </>
-            )}
-            {activeSession?.kind === 'files' && connectedSessionId ? (
-              <>
-                {activeSession.fileIdentity === 'root-login' ? (
-                  <span className="file-root-identity" role="status">{tr('common.rootLogin')}</span>
-                ) : (
-                  <button
-                    className={'text-button' + (activeSession.fileIdentity === 'sudo-root' ? ' file-root-identity' : '')}
-                    disabled={(rootRequest !== null && !(rootRequest.phase === 'entering' && rootRequest.sessionId === connectedSessionId))
-                      || (fileTasks.hasActiveTransfers && !(rootRequest?.phase === 'entering' && rootRequest.sessionId === connectedSessionId))}
-                    title={fileTasks.hasActiveTransfers ? tr('tasks.cannotSwitchIdentityTooltip') : undefined}
-                    onClick={() => {
-                      if (rootRequest?.phase === 'entering') {
-                        void window.remoteFiles.cancelFileRootEntry(connectedSessionId).catch((error) => showToast('error', errorMessage(error)))
-                      } else if (activeSession.fileIdentity === 'sudo-root') void leaveFileRoot(connectedSessionId)
-                      else void enterFileRoot(connectedSessionId)
-                    }}
-                  >
-                    <Shield size={15} />
-                    {rootRequest?.sessionId === connectedSessionId && rootRequest.phase === 'entering' ? tr('common.cancelElevation')
-                      : rootRequest?.sessionId === connectedSessionId && rootRequest.phase === 'leaving' ? tr('common.leavingRootMode')
-                        : activeSession.fileIdentity === 'sudo-root' ? tr('common.leaveRootMode') : tr('common.enterRootMode')}
-                  </button>
-                )}
-                <button className="icon-button toolbar-button" title={tr('common.searchFiles')} aria-label={tr('common.searchFiles')}
-                  aria-haspopup="dialog" aria-expanded={searchOpen} onClick={toggleSearch}>
-                  <Search size={16} />
-                </button>
-                <button className="icon-button toolbar-button"
-                  title={tr(assistantStatus ? `assistant.${assistantStatus}` : 'assistant.title')}
-                  aria-label={tr('assistant.title')} aria-pressed={assistantOpen}
-                  onClick={() => patchSession(activeSession.id, { assistantOpen: !assistantOpen })}>
-                  {assistantStatus ? <LoaderCircle className="spin" size={16} /> : <Bot size={16} />}
-                </button>
-                <button className="icon-button toolbar-button" title={tr('common.newSshTerminal')} aria-label={tr('common.newSshTerminal')} disabled={rootRequest?.sessionId === connectedSessionId} onClick={openTerminalForCurrentPath}>
-                  <Terminal size={16} />
-                </button>
-                <button className="icon-button toolbar-button upload-button" title={tr('common.uploadFilesToTheCurrentDirectory')} aria-label={tr('common.uploadFilesToTheCurrentDirectory')} onClick={() => uploadFiles()}>
-                  <FileUp size={16} /></button>
-                <button className="icon-button toolbar-button upload-button" title={tr('common.uploadAFolderToTheCurrentDirectory')} aria-label={tr('common.uploadAFolderToTheCurrentDirectory')} onClick={() => uploadFolder()}>
-                  <FolderUp size={16} /></button>
-                <button className="icon-button toolbar-button" title={tr('common.refreshDirectoryF5')} aria-label={tr('common.refreshDirectory')} aria-keyshortcuts="F5" disabled={loading} onClick={refreshDirectory}>
-                  <RefreshCw className={loading ? 'spin' : ''} size={17} />
-                </button>
-              </>
-            ) : activeSession?.kind === 'terminal' && connectedSessionId ? (
-              <button className="text-button" onClick={openFileForCurrentProfile}><FolderOpen size={15} />{tr('common.fileManager')}</button>
-            ) : activeSession?.status === 'disconnected' ? (
-              <button className="text-button" onClick={() => reconnectSession(activeSession.id)}><RefreshCw size={14} />{tr('common.reconnect')}</button>
-            ) : activeSession?.status === 'connecting' ? <LoaderCircle className="spin" size={17} /> : null}
-          </div>
-        </header>
+        <TitleBar
+          sessions={sessions}
+          profiles={profiles}
+          activeSessionId={activeSessionId}
+          localEditsCount={localEdits.length}
+          hasLocalEditConflict={hasLocalEditConflict}
+          hasModifiedLocalEdit={localEdits.some((edit) => edit.state === 'modified')}
+          sessionActions={{
+            closeSession: closeWorkspaceSession,
+            activateSession,
+            openSessionContextMenu,
+            handleSessionTabContextMenuKeyDown,
+            reorderSession,
+          }}
+          onGoHome={goHome}
+          onOpenNewSession={() => setSessionChooserOpen(true)}
+          onOpenLocalEdits={() => setLocalEditsOpen(true)}
+          onOpenShortcutGuide={() => setShortcutGuideOpen(true)}
+          onOpenSettings={openSettings}
+        />
+
+        <WorkspaceToolbar
+          activeSession={activeSession}
+          connectedProfile={connectedProfile}
+          connectedProfileId={connectedProfileId}
+          connectedSessionId={connectedSessionId}
+          loading={loading}
+          searchOpen={searchOpen}
+          assistantOpen={assistantOpen}
+          assistantStatus={assistantStatus}
+          splitTerminalOpen={Boolean(activeSession?.kind === 'files' && activeSession.splitTerminalOpen)}
+          rootRequest={rootRequest}
+          fileTasks={fileTasks}
+          performanceState={performanceMonitorState}
+          performanceHistory={performanceHistory}
+          performanceThresholds={performanceThresholds}
+          performancePanelOpen={performancePanelOpen}
+          onPerformancePanelOpenChange={setPerformancePanelOpen}
+          onPerformanceEnabledChange={setPerformanceEnabled}
+          onRefreshPerformance={refreshPerformance}
+          onToggleRoot={() => {
+            if (!connectedSessionId || !activeSession) return
+            if (rootRequest?.phase === 'entering') {
+              void window.remoteFiles.cancelFileRootEntry(connectedSessionId).catch((error) => showToast('error', errorMessage(error)))
+            } else if (activeSession.fileIdentity === 'sudo-root') void leaveFileRoot(connectedSessionId)
+            else void enterFileRoot(connectedSessionId)
+          }}
+          onToggleSearch={toggleSearch}
+          onToggleAssistant={() => {
+            if (activeSession) patchSession(activeSession.id, { assistantOpen: !assistantOpen })
+          }}
+          onToggleSplitTerminal={() => {
+            if (activeSession?.kind === 'files') {
+              patchSession(activeSession.id, { splitTerminalOpen: !activeSession.splitTerminalOpen })
+            }
+          }}
+          onOpenTerminalTab={openTerminalForCurrentPath}
+          onOpenFileForProfile={openFileForCurrentProfile}
+          onUploadFiles={() => uploadFiles()}
+          onUploadFolder={() => uploadFolder()}
+          onRefreshDirectory={refreshDirectory}
+          onReconnect={() => {
+            if (activeSession) reconnectSession(activeSession.id)
+          }}
+        />
 
         <SessionWorkspaceView
           assistant={assistantOpen && activeSession ? (controls) => <AssistantPanel key={activeSession.id} sessionId={activeSession.id} drafts={assistantDrafts}
@@ -833,9 +791,11 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             sessions,
             profiles,
             offlineProfiles,
+            activeSessionCounts,
             activeSession,
             activeSessionId,
             connectedSessionId,
+            connectedProfile,
             currentPath,
             entries,
             loading,
@@ -896,6 +856,7 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             terminal: {
               onReconnect: reconnectSession,
               onError: reportTerminalError,
+              onOpenFullTab: openTerminalForCurrentPath,
             },
             fileWorkspace: {
               showToast,
@@ -915,7 +876,6 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
               },
             },
             loadDirectory,
-            setSessionChooserOpen,
             onMinimizeTaskPanel: () => fileTasks.setPanelOpen(false),
             onCancelTask: fileTasks.cancelTask,
             onCancelTaskChild: fileTasks.cancelChild,
@@ -929,6 +889,15 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
           }}
           sessionContextMenuRef={sessionContextMenuRef}
           contextMenuAnchorRef={contextMenuAnchorRef}
+        />
+
+        <StatusBar
+          activeSession={activeSession}
+          connectedProfile={connectedProfile}
+          totalServers={profiles.length}
+          openSessionCount={sessions.length}
+          entryCount={entries.length}
+          selectedCount={activeSession?.kind === 'files' ? activeSession.selectedPaths.length : 0}
         />
       </main>
 

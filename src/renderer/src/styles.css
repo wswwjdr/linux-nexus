@@ -1,4 +1,6 @@
+@import "./styles/theme.css";
 @import "./styles/foundation.css";
+@import "./styles/home.css";
 @import "./styles/workspace.css";
 @import "./styles/performance.css";
 @import "./styles/dialogs.css";
@@ -8,8 +10,6 @@
 @import "./styles/search.css";
 @import "./styles/remote-operations.css";
 @import "./styles/file-tasks.css";
-@import "./styles/responsive.css";
-@import "./styles/theme.css";
 @import "./styles/assistant.css";
-
 @import "./styles/settings.css";
+@import "./styles/responsive.css";

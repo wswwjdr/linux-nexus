@@ -3,46 +3,68 @@ import type { PerformanceMonitorState } from '@shared/types'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { ToastNotice } from '@/GlobalToast'
 import { errorMessage } from '@/app-utils'
+import { current } from './presentation'
 
 type Notify = (kind: ToastNotice['kind'], message: ToastNotice['message']) => void
 
+export interface PerformanceSeriesHistory {
+  cpu: number[]
+  memory: number[]
+  disk: number[]
+}
+
+const MAX_HISTORY_POINTS = 30
+const EMPTY_HISTORY: PerformanceSeriesHistory = { cpu: [], memory: [], disk: [] }
+
+/** Appends a valid reading to a bounded history array. */
+function appendSample(list: number[], value: number | null | undefined): number[] {
+  if (value === null || value === undefined || !Number.isFinite(value)) return list
+  const next = list.length >= MAX_HISTORY_POINTS ? list.slice(list.length - MAX_HISTORY_POINTS + 1) : list.slice()
+  next.push(value)
+  return next
+}
+
 /**
- * Exposes the current server's shared monitoring state and panel controls.
+ * Exposes the current server's shared monitoring state, rolling trend history, and panel controls.
  * @param profileId Configuration ID of the selected connected server, or null.
  * @param showToast Displays monitor request errors.
- * @returns The active snapshot, panel visibility, and monitor actions.
+ * @returns The active snapshot, sparkline history, panel visibility, and monitor actions.
  */
 export function usePerformanceMonitoring(profileId: string | null, showToast: Notify) {
-  const [store] = useState(() => ({ states: new Map<string, PerformanceMonitorState>(), listeners: new Set<() => void>() }))
+  const [store] = useState(() => ({
+    states: new Map<string, PerformanceMonitorState>(),
+    history: new Map<string, PerformanceSeriesHistory>(),
+    listeners: new Set<() => void>(),
+  }))
   const [openProfileId, setOpenProfileId] = useState<string | null>(null)
 
-  /**
-   * Updates one cached snapshot without allowing a delayed response to overwrite it.
-   * @param next Server snapshot from the IPC response or update event.
-   */
   const accept = useCallback((next: PerformanceMonitorState) => {
     const previous = store.states.get(next.profileId)
     if (previous && previous.version >= next.version) return
     store.states.set(next.profileId, next)
+    const prevHist = store.history.get(next.profileId) ?? EMPTY_HISTORY
+    const cpuVal = current(next.summary.cpu)
+    const memVal = current(next.summary.memory)?.percent
+    const diskVal = current(next.summary.root)?.percent
+    const nextHist: PerformanceSeriesHistory = {
+      cpu: appendSample(prevHist.cpu, cpuVal),
+      memory: appendSample(prevHist.memory, memVal),
+      disk: appendSample(prevHist.disk, diskVal),
+    }
+    store.history.set(next.profileId, nextHist)
     for (const listener of store.listeners) listener()
   }, [store])
 
-  /**
-   * Registers a subscriber for accepted snapshots.
-   * @param listener Callback that checks whether the selected server's snapshot changed.
-   * @returns The unsubscribe function.
-   */
   const subscribe = useCallback((listener: () => void) => {
     store.listeners.add(listener)
     return () => { store.listeners.delete(listener) }
   }, [store])
 
-  /**
-   * Limits rendering to updates for the selected server.
-   * @returns Its latest accepted snapshot, or null until one arrives.
-   */
-  const getSnapshot = useCallback(() => profileId ? store.states.get(profileId) ?? null : null, [profileId, store])
+  const getSnapshot = useCallback(() => (profileId ? store.states.get(profileId) ?? null : null), [profileId, store])
+  const getHistorySnapshot = useCallback(() => (profileId ? store.history.get(profileId) ?? EMPTY_HISTORY : EMPTY_HISTORY), [profileId, store])
+
   const state = useSyncExternalStore(subscribe, getSnapshot)
+  const history = useSyncExternalStore(subscribe, getHistorySnapshot)
 
   useEffect(() => window.remoteFiles.onPerformanceUpdate(accept), [accept])
 
@@ -59,18 +81,10 @@ export function usePerformanceMonitoring(profileId: string | null, showToast: No
     return () => { active = false }
   }, [accept, profileId, showToast])
 
-  /**
-   * Changes the current server's panel visibility.
-   * @param open Whether to show the panel.
-   */
   const setPanelOpen = useCallback((open: boolean) => {
     setOpenProfileId(open ? profileId : null)
   }, [profileId])
 
-  /**
-   * Sets the current server's shared detail switch.
-   * @param enabled Desired switch value.
-   */
   const setEnabled = useCallback((enabled: boolean) => {
     if (!profileId) return
     void window.remoteFiles.setPerformanceMonitorEnabled(profileId, enabled).then(accept).catch((error: unknown) => {
@@ -78,7 +92,6 @@ export function usePerformanceMonitoring(profileId: string | null, showToast: No
     })
   }, [accept, profileId, showToast])
 
-  /** Requests fresh readings for the current server. */
   const refresh = useCallback(() => {
     if (!profileId) return
     void window.remoteFiles.refreshPerformanceMonitor(profileId).catch((error: unknown) => {
@@ -88,6 +101,7 @@ export function usePerformanceMonitoring(profileId: string | null, showToast: No
 
   return {
     state,
+    history,
     panelOpen: profileId !== null && openProfileId === profileId,
     setPanelOpen,
     setEnabled,

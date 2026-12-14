@@ -30,6 +30,8 @@ export const emptyForm = (): ProfileForm => ({
   port: '22',
   username: '',
   password: '',
+  group: '',
+  color: 'indigo',
 })
 
 export function formatSize(bytes: number): string {

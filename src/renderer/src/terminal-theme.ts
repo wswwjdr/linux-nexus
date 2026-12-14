@@ -1,6 +1,6 @@
 import type { ITheme } from '@xterm/xterm'
 
-/** SSH has one fixed palette, shared with its surrounding CSS surfaces. */
+/** Reads the active theme's SSH terminal palette from CSS custom properties. */
 export function readTerminalTheme(element: HTMLElement): ITheme {
   const style = getComputedStyle(element)
   const color = (name: string) => style.getPropertyValue(`--terminal-${name}`).trim()

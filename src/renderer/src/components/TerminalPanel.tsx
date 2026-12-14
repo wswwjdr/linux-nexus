@@ -203,8 +203,13 @@ export default function TerminalPanel({ sessionId, active, connected, copyOnSele
       return true
     }
     terminal.attachCustomKeyEventHandler(handleClipboardShortcut)
+    const themeObserver = new MutationObserver(() => {
+      terminal.options.theme = readTerminalTheme(host)
+    })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
     return () => {
+      themeObserver.disconnect()
       selectionChange.dispose()
       input.dispose()
       removeOutput()

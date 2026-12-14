@@ -1,170 +1,289 @@
-/* Theme palettes. Electron nativeTheme controls prefers-color-scheme. */
-:root {
-  color-scheme: light;
-  --canvas: #f2f2f2;
-  --surface: #f2f2f2;
-  --surface-soft: #ebebeb;
-  --surface-raised: #fafafa;
-  --surface-hover: #e4e4e4;
-  --surface-selected: #e1e1e1;
-  --surface-selected-strong: #d8d8d8;
-  --line: #c8c8c8;
-  --line-strong: #808080;
-  --border-accent: #555555;
-  --accent: #333333;
-  --text-accent: #292929;
-  --action-primary: #303030;
-  --action-primary-hover: #181818;
-  --text-on-accent: #ffffff;
-  --action-danger: #a33240;
-  --action-danger-hover: #842535;
-  --action-warning: #815406;
-  --action-warning-hover: #694304;
+/* Linux Nexus Design Tokens — Carbon Graphite (Dark) & Alabaster Matte (Light) */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Carbon Graphite: Zero-tint Matte Charcoal Surfaces */
+  --canvas: #111111;
+  --surface: #161616;
+  --surface-soft: #1b1b1b;
+  --surface-raised: #1e1e1e;
+  --surface-elevated: #242424;
+  --surface-hover: #252525;
+  --surface-selected: #28282b;
+  --surface-selected-strong: #323236;
+  --surface-output: #121212;
+  --surface-media: #0c0c0c;
+
+  /* Crisp 1px Architectural Hairlines */
+  --line-subtle: #222224;
+  --line: #2e2e32;
+  --line-strong: #787880;
+  --border-accent: #d4d4d8;
+  --border-specular: rgba(255, 255, 255, 0.06);
+
+  /* Platinum Silver Restrained Accent */
+  --accent: #e4e4e7;
+  --accent-bright: #f4f4f5;
+  --accent-soft: rgba(228, 228, 231, 0.1);
+  --accent-glow: rgba(228, 228, 231, 0.16);
+  --accent-cyan: #7dd3fc;
+  --text-accent: #f4f4f5;
+
+  /* Action Colors (High-contrast Matte Platinum Primary CTA) */
+  --action-primary: #e4e4e7;
+  --action-primary-hover: #f4f4f5;
+  --text-on-accent: #111113;
+  --action-danger: #c43242;
+  --action-danger-hover: #b02838;
+  --action-warning: #9a6006;
+  --action-warning-hover: #825004;
   --text-inverse: #ffffff;
-  --text-strong: #242424;
-  --text-primary: #3c3c3c;
-  --text-secondary: #555555;
-  --text-subtle: #5e5e5e;
-  --text-success: #216749;
-  --text-danger: #a33240;
-  --text-warning: #815406;
-  --text-info: #444444;
-  --surface-success: #e5f0e9;
-  --surface-danger: #fcebef;
-  --surface-danger-soft: #fae7ec;
-  --surface-warning: #f8efde;
-  --surface-warning-soft: #fbf3e5;
-  --surface-info: #e8e8e8;
-  --border-danger: #c58c99;
-  --border-danger-strong: #a33240;
-  --border-warning: #b49a6a;
-  --border-info: #969696;
-  --focus-outline: #555555;
-  --focus-surface: #d8d8d8;
-  --surface-output: #fafafa;
-  --surface-media: #e4e4e4;
-  --backdrop: #18181866;
-  --shadow-action-pressed: inset 0 2px 4px #00000026;
-  --shadow-pressed: 0 1px 2px #00000018;
-  --shadow-hover-card: 0 12px 30px #00000024, 0 2px 6px #00000012;
-  --shadow-menu: 0 8px 24px #00000028;
-  --shadow-toast: 0 8px 24px #00000020;
-  --shadow-transfer: 0 4px 16px #00000014;
-  --shadow-dialog: 0 18px 55px #00000038;
 
-  /* SSH stays dark in every application theme. */
+  /* Text Hierarchy (WCAG AA/AAA verified) */
+  --text-strong: #f4f4f5;
+  --text-primary: #dcdce0;
+  --text-secondary: #a1a1aa;
+  --text-subtle: #94949e;
+
+  /* Semantic Status */
+  --text-success: #6ee7b7;
+  --text-danger: #fda4af;
+  --text-warning: #fcd378;
+  --text-info: #7dd3fc;
+  --surface-success: #12241c;
+  --surface-danger: #291418;
+  --surface-danger-soft: #231215;
+  --surface-warning: #261e10;
+  --surface-warning-soft: #201a0e;
+  --surface-info: #11202b;
+  --border-success: #214a37;
+  --border-danger: #6e2d38;
+  --border-danger-strong: #fda4af;
+  --border-warning: #664e20;
+  --border-info: #264860;
+
+  /* Focus & Overlays */
+  --focus-outline: #d4d4d8;
+  --focus-surface: rgba(228, 228, 231, 0.16);
+  --backdrop: rgba(0, 0, 0, 0.72);
+
+  /* Depth & Elevation Shadows */
+  --shadow-action-pressed: inset 0 2px 4px rgba(0, 0, 0, 0.35);
+  --shadow-pressed: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-hover-card: 0 14px 36px rgba(0, 0, 0, 0.56), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-toast: 0 12px 30px rgba(0, 0, 0, 0.56);
+  --shadow-transfer: 0 10px 28px rgba(0, 0, 0, 0.52);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.58);
+
+  /* File-Type Icon Accents (Restrained for Carbon Graphite) */
+  --file-folder: #e5b960;
+  --file-script: #6ee7b7;
+  --file-code: #a1a1aa;
+  --file-markdown: #7dd3fc;
+  --file-video: #c4b5fd;
+  --file-audio: #fda4af;
+  --file-image: #5eead4;
+  --file-archive: #fdba74;
+  --file-log: #fcd34d;
+  --file-pdf: #f87171;
+  --file-symlink: #67e8f9;
+  --file-default: #8e8e98;
+
+  /* Server Group Accents */
+  --group-indigo: #a5b4fc;
+  --group-emerald: #6ee7b7;
+  --group-sky: #7dd3fc;
+  --group-amber: #fcd34d;
+  --group-rose: #fda4af;
+  --group-violet: #c4b5fd;
+  --group-teal: #5eead4;
+  --group-slate: #a1a1aa;
+
+  /* Layout Metrics */
+  --titlebar-height: 40px;
+  --toolbar-height: 42px;
+  --statusbar-height: 26px;
+  --titlebar-caption-width: 138px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius: 7px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --font-sans: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
+
+  /* Carbon Graphite SSH Terminal Palette */
   --surface-terminal: var(--terminal-background);
-  --surface-terminal-danger: #321d2a;
-  --line-terminal: #737373;
-  --terminal-muted: #aaaaaa;
-  --terminal-danger: #ff9dad;
-  --terminal-warning: #f0c779;
-  --terminal-danger-border: #8d4b60;
-  --terminal-background: #0b0b0b;
-  --terminal-foreground: #e6e6e6;
-  --terminal-cursor: #eeeeee;
-  --terminal-cursor-accent: #0b0b0b;
-  --terminal-selection-background: #404040;
+  --surface-terminal-header: #161618;
+  --surface-terminal-button: #222225;
+  --surface-terminal-danger: #291418;
+  --line-terminal: #2a2a2e;
+  --terminal-muted: #94949e;
+  --terminal-danger: #fda4af;
+  --terminal-warning: #fcd378;
+  --terminal-danger-border: #6e2d38;
+  --terminal-background: #111111;
+  --terminal-foreground: #e8e8ec;
+  --terminal-cursor: #e4e4e7;
+  --terminal-cursor-accent: #111111;
+  --terminal-selection-background: #303036;
   --terminal-selection-foreground: #ffffff;
-  --terminal-black: #191919;
-  --terminal-red: #ff8098;
-  --terminal-green: #7cdab0;
-  --terminal-yellow: #f0c779;
-  --terminal-blue: #80bfff;
-  --terminal-magenta: #b39aff;
-  --terminal-cyan: #5ce1ff;
-  --terminal-white: #d0d0d0;
-  --terminal-bright-black: #999999;
-  --terminal-bright-red: #ffa7b7;
-  --terminal-bright-green: #a0e8c9;
-  --terminal-bright-yellow: #ffdda0;
-  --terminal-bright-blue: #add8ff;
-  --terminal-bright-magenta: #d4c2ff;
-  --terminal-bright-cyan: #9fefff;
-  --terminal-bright-white: #ffffff;
+  --terminal-black: #1c1c1e;
+  --terminal-red: #f87171;
+  --terminal-green: #6ee7b7;
+  --terminal-yellow: #fcd34d;
+  --terminal-blue: #7dd3fc;
+  --terminal-magenta: #c4b5fd;
+  --terminal-cyan: #5eead4;
+  --terminal-white: #d4d4d8;
+  --terminal-bright-black: #71717a;
+  --terminal-bright-red: #fca5a5;
+  --terminal-bright-green: #a7f3d0;
+  --terminal-bright-yellow: #fde68a;
+  --terminal-bright-blue: #bae6fd;
+  --terminal-bright-magenta: #ddd6fe;
+  --terminal-bright-cyan: #99f6e4;
+  --terminal-bright-white: #fafafa;
 }
 
-:root[data-theme="cream"] {
-  --canvas: #f6f1e7;
-  --surface: #f6f1e7;
-  --surface-soft: #eee8dc;
-  --surface-raised: #fffbf3;
-  --surface-hover: #e6dfd1;
-  --surface-selected: #e2d9c8;
-  --surface-selected-strong: #d8cdb8;
-  --line: #cbc1af;
-  --line-strong: #827665;
-  --border-accent: #665b49;
-  --accent: #514737;
-  --text-accent: #3b3328;
-  --action-primary: #514737;
-  --action-primary-hover: #3b3328;
-  --text-strong: #302b24;
-  --text-primary: #403b33;
-  --text-secondary: #5b5347;
-  --text-subtle: #635a4d;
-  --text-info: #514737;
-  --surface-info: #eae3d6;
-  --border-info: #a39682;
-  --focus-outline: #665b49;
-  --focus-surface: #d8cdb8;
-  --surface-output: #fffbf3;
-  --surface-media: #e6dfd1;
-  --backdrop: #302b2466;
-}
+:root[data-theme="light"] {
+  color-scheme: light;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --canvas: #111111;
-    --surface: #111111;
-    --surface-soft: #191919;
-    --surface-raised: #191919;
-    --surface-hover: #252525;
-    --surface-selected: #2b2b2b;
-    --surface-selected-strong: #333333;
-    --line: #373737;
-    --line-strong: #737373;
-    --border-accent: #c0c0c0;
-    --accent: #e0e0e0;
-    --text-accent: #ededed;
-    --action-primary: #e6e6e6;
-    --action-primary-hover: #ffffff;
-    --text-on-accent: #111111;
-    --action-danger: #ac3549;
-    --action-danger-hover: #bd3e54;
-    --action-warning: #805510;
-    --action-warning-hover: #8c5b10;
-    --text-inverse: #ffffff;
-    --text-strong: #eeeeee;
-    --text-primary: #d0d0d0;
-    --text-secondary: #b0b0b0;
-    --text-subtle: #a0a0a0;
-    --text-success: #7cdab0;
-    --text-danger: #ff9dad;
-    --text-warning: #f0c779;
-    --text-info: #c0c0c0;
-    --surface-success: #142d28;
-    --surface-danger: #321d2a;
-    --surface-danger-soft: #2c1b27;
-    --surface-warning: #30281c;
-    --surface-warning-soft: #292319;
-    --surface-info: #242424;
-    --border-danger: #8d4b60;
-    --border-danger-strong: #ff9dad;
-    --border-warning: #8d7448;
-    --border-info: #737373;
-    --focus-outline: #d0d0d0;
-    --focus-surface: #333333;
-    --surface-output: #191919;
-    --surface-media: #0b0b0b;
-    --backdrop: #000000b3;
-    --shadow-action-pressed: inset 0 2px 4px #00000050;
-    --shadow-pressed: 0 1px 2px #00000066;
-    --shadow-hover-card: 0 12px 30px #00000070;
-    --shadow-menu: 0 8px 24px #00000080;
-    --shadow-toast: 0 8px 24px #00000070;
-    --shadow-transfer: 0 4px 16px #00000050;
-    --shadow-dialog: 0 20px 60px #00000090;
-  }
+  /* Alabaster Matte: Zero-tint Pure Neutral Surfaces */
+  --canvas: #efefef;
+  --surface: #fafafa;
+  --surface-soft: #f5f5f6;
+  --surface-raised: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-hover: #ebebee;
+  --surface-selected: #e9e9ed;
+  --surface-selected-strong: #dedee4;
+  --surface-output: #ffffff;
+  --surface-media: #ececef;
+
+  /* Crisp 1px Architectural Hairlines */
+  --line-subtle: #e7e7eb;
+  --line: #dadadf;
+  --line-strong: #767680;
+  --border-accent: #18181b;
+  --border-specular: rgba(255, 255, 255, 0.9);
+
+  /* Carbon Ink Accent (Mirrors Carbon Graphite) */
+  --accent: #18181b;
+  --accent-bright: #09090b;
+  --accent-soft: rgba(24, 24, 27, 0.07);
+  --accent-glow: rgba(24, 24, 27, 0.14);
+  --accent-cyan: #0f766e;
+  --text-accent: #18181b;
+
+  /* Action Colors (High-contrast Carbon Black Primary CTA) */
+  --action-primary: #18181b;
+  --action-primary-hover: #2d2d32;
+  --text-on-accent: #ffffff;
+  --action-danger: #be1d36;
+  --action-danger-hover: #9f172d;
+  --action-warning: #8f5305;
+  --action-warning-hover: #754304;
+  --text-inverse: #ffffff;
+
+  /* Text Hierarchy (WCAG AA/AAA verified) */
+  --text-strong: #141416;
+  --text-primary: #27272a;
+  --text-secondary: #52525b;
+  --text-subtle: #5c5c66;
+
+  /* Semantic Status */
+  --text-success: #166534;
+  --text-danger: #be1d36;
+  --text-warning: #8a5005;
+  --text-info: #0369a1;
+  --surface-success: #eef8f1;
+  --surface-danger: #fef1f2;
+  --surface-danger-soft: #fde8eb;
+  --surface-warning: #fdf6e7;
+  --surface-warning-soft: #faf0d8;
+  --surface-info: #edf6fd;
+  --border-success: #a3d9b5;
+  --border-danger: #e5a3ae;
+  --border-danger-strong: #be1d36;
+  --border-warning: #dfb870;
+  --border-info: #93c5e6;
+
+  /* Focus & Overlays */
+  --focus-outline: #18181b;
+  --focus-surface: rgba(24, 24, 27, 0.12);
+  --backdrop: rgba(15, 15, 18, 0.34);
+
+  /* Crisp Light Elevation Shadows */
+  --shadow-action-pressed: inset 0 2px 4px rgba(0, 0, 0, 0.22);
+  --shadow-pressed: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.03);
+  --shadow-hover-card: 0 12px 28px rgba(0, 0, 0, 0.11), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.13), 0 0 0 1px rgba(0, 0, 0, 0.04);
+  --shadow-toast: 0 10px 26px rgba(0, 0, 0, 0.12);
+  --shadow-transfer: 0 8px 24px rgba(0, 0, 0, 0.1);
+  --shadow-dialog: 0 22px 56px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  --shadow-drawer: -10px 0 32px rgba(0, 0, 0, 0.12);
+
+  /* File-Type Icon Accents (Calibrated for Alabaster Matte) */
+  --file-folder: #f0b429;
+  --file-script: #15803d;
+  --file-code: #27272a;
+  --file-markdown: #0369a1;
+  --file-video: #7e22ce;
+  --file-audio: #be1d36;
+  --file-image: #0f766e;
+  --file-archive: #c25e1a;
+  --file-log: #a16207;
+  --file-pdf: #c82d42;
+  --file-symlink: #0e7490;
+  --file-default: #71717a;
+
+  /* Server Group Accents */
+  --group-indigo: #4338ca;
+  --group-emerald: #15803d;
+  --group-sky: #0369a1;
+  --group-amber: #b47b12;
+  --group-rose: #be1d36;
+  --group-violet: #6d28d9;
+  --group-teal: #0f766e;
+  --group-slate: #52525b;
+
+  /* Alabaster Matte Integrated Light SSH Terminal Palette */
+  --surface-terminal: var(--terminal-background);
+  --surface-terminal-header: #ececee;
+  --surface-terminal-button: #ffffff;
+  --surface-terminal-danger: #fef1f2;
+  --line-terminal: #dcdce0;
+  --terminal-muted: #5c5c66;
+  --terminal-danger: #be1d36;
+  --terminal-warning: #8a5005;
+  --terminal-danger-border: #e5a3ae;
+  --terminal-background: #f4f4f5;
+  --terminal-foreground: #1c1c1f;
+  --terminal-cursor: #18181b;
+  --terminal-cursor-accent: #ffffff;
+  --terminal-selection-background: #dcdce2;
+  --terminal-selection-foreground: #141416;
+  --terminal-black: #18181b;
+  --terminal-red: #c82d42;
+  --terminal-green: #15803d;
+  --terminal-yellow: #9a6300;
+  --terminal-blue: #1d4ed8;
+  --terminal-magenta: #7e22ce;
+  --terminal-cyan: #0369a1;
+  --terminal-white: #52525b;
+  --terminal-bright-black: #71717a;
+  --terminal-bright-red: #dc2626;
+  --terminal-bright-green: #16a34a;
+  --terminal-bright-yellow: #b45309;
+  --terminal-bright-blue: #2563eb;
+  --terminal-bright-magenta: #9333ea;
+  --terminal-bright-cyan: #0284c7;
+  --terminal-bright-white: #18181b;
 }

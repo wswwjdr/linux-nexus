@@ -41,6 +41,8 @@ export function useProfileManagement({ showToast, onProfileSaved, onProfileDelet
             port: String(profile.port),
             username: profile.username,
             password: '',
+            group: profile.group ?? '',
+            color: profile.color ?? 'indigo',
           }
         : emptyForm(),
     })
@@ -62,13 +64,25 @@ export function useProfileManagement({ showToast, onProfileSaved, onProfileDelet
         host: dialog.form.host,
         port: Number(dialog.form.port),
         username: dialog.form.username,
+        ...(dialog.form.group.trim() ? { group: dialog.form.group.trim() } : {}),
+        color: dialog.form.color,
       },
       password: dialog.form.password || undefined,
     }
     try {
       const savedProfile = await window.remoteFiles.saveProfile(input)
       onProfileSaved(savedProfile)
-      await refreshProfiles()
+      setProfiles((current) => {
+        const exists = current.some((item) => item.id === savedProfile.id)
+        const next = exists
+          ? current.map((item) => (item.id === savedProfile.id ? savedProfile : item))
+          : [...current, savedProfile]
+        if (!savedProfile.group || !savedProfile.color) return next
+        const targetGroup = savedProfile.group.toLowerCase()
+        return next.map((item) =>
+          item.group?.toLowerCase() === targetGroup ? { ...item, color: savedProfile.color } : item,
+        )
+      })
       setDialog(null)
     } catch (error) {
       showToast('error', errorMessage(error))

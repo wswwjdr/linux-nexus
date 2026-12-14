@@ -18,6 +18,11 @@ interface SessionTabBarProps {
   onAdd: () => void
 }
 
+/**
+ * Renders draggable, keyboard-reorderable session tabs fused into the integrated titlebar.
+ * @param props Active session list, server profiles, active tab ID, and tab actions.
+ * @returns The session tab strip and new-session button.
+ */
 export default function SessionTabBar({ sessions, profiles, activeSessionId, actions, onAdd }: SessionTabBarProps) {
   useLanguage()
   const draggedIdRef = useRef<string | null>(null)
@@ -87,14 +92,16 @@ export default function SessionTabBar({ sessions, profiles, activeSessionId, act
           const duplicateIndex = sameKindSessions.findIndex((candidate) => candidate.id === session.id)
           const baseLabel = profile?.name ?? tr('settings.server')
           const label = sameKindSessions.length > 1 ? `${baseLabel} (${duplicateIndex + 1})` : baseLabel
-          const title = tr('connections.dragToReorder', { "label": label, "kindLabel": kindLabel, "value3": session.kind === 'files' ? ' · ' + session.currentPath : '' })
+          const title = tr('connections.dragToReorder', { label, kindLabel, value3: session.kind === 'files' ? ' · ' + session.currentPath : '' })
           const dropClass = dropTarget?.sessionId === session.id && draggedId !== session.id
             ? ' drop-' + dropTarget.placement : ''
+          const accentColor = profile?.color ? `var(--group-${profile.color})` : undefined
           return (
             <div
               className={'session-tab' + (isActive ? ' active' : '') + (draggedId === session.id ? ' dragging' : '') + dropClass}
               key={session.id}
               data-session-id={session.id}
+              style={accentColor ? ({ '--tab-group-color': accentColor } as React.CSSProperties) : undefined}
               onMouseDown={(event) => {
                 if (event.button !== 1) return
                 event.preventDefault()
@@ -136,26 +143,34 @@ export default function SessionTabBar({ sessions, profiles, activeSessionId, act
                   }
                 }}
               >
-                {session.kind === 'files' ? <FolderOpen size={14} /> : <Terminal size={14} />}
-                <span className="session-tab-label">{label}</span>
-                <small>{kindLabel}</small>
                 {session.status === 'connecting' || session.status === 'awaiting-trust'
                   ? <LoaderCircle className="spin session-tab-state" size={12} />
                   : <span className={'session-tab-state-dot ' + session.status} />}
+                {session.kind === 'files' ? <FolderOpen size={13} /> : <Terminal size={13} />}
+                <span className="session-tab-label">{label}</span>
+                <small>{kindLabel}</small>
               </button>
               <button
                 className="session-tab-close"
-                title={tr('connections.close', { "label": label, "kindLabel": kindLabel })}
-                aria-label={tr('connections.close', { "label": label, "kindLabel": kindLabel })}
+                title={tr('connections.close', { label, kindLabel })}
+                aria-label={tr('connections.close', { label, kindLabel })}
                 onClick={() => actions.closeSession(session.id)}
-              ><X size={13} /></button>
+              >
+                <X size={12} />
+              </button>
             </div>
           )
         })}
+        <button
+          type="button"
+          className="icon-button session-add-button"
+          title={tr('connections.newSession')}
+          aria-label={tr('connections.newSession')}
+          onClick={onAdd}
+        >
+          <Plus size={14} />
+        </button>
       </div>
-      <button className="icon-button session-add-button" title={tr('connections.newSession')} aria-label={tr('connections.newSession')} onClick={onAdd}>
-        <Plus size={16} />
-      </button>
     </nav>
   )
 }

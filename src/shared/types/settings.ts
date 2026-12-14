@@ -16,7 +16,7 @@ export interface StartupConnection {
   kind: SessionKind
 }
 
-export type ThemeMode = 'light' | 'dark' | 'cream'
+export type ThemeMode = 'dark' | 'light' | 'system'
 
 export interface AppSettings {
   general: {

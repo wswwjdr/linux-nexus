@@ -8,22 +8,22 @@
 
 .task-center-pill {
   position: relative;
-  height: 32px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
   padding: 0 10px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   color: var(--text-primary);
   background: var(--surface-raised);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
-  transition: background .15s, border-color .15s;
 }
 
 .task-center-pill:hover,
@@ -91,19 +91,19 @@
 
 .file-task-panel {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 6;
-  width: min(420px, calc(100vw - 32px));
+  right: 16px;
+  bottom: calc(var(--statusbar-height) + 12px);
+  z-index: 8;
+  width: min(430px, calc(100vw - 32px));
   max-height: min(68vh, 560px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   color: var(--text-primary);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--shadow-dialog);
   font-variant-numeric: tabular-nums;
 }
 
