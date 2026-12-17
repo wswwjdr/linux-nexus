@@ -103,6 +103,10 @@ interface ManagedTransferEntry {
   sourceDirectory?: string
   sourcePaths: string[]
   targetDirectory: string
+  destinationPath?: string
+  createdAt: number
+  startedAt?: number
+  completedAt?: number
   resolveAuth: () => TransferAuthContext
   enqueueSeq: number
   concurrencyLimit: number
@@ -267,6 +271,7 @@ export class TransferQueueEngine {
     }
     const seq = this.nextSeq++
     const concurrencyLimit = this.currentConcurrencyLimit()
+    const now = Date.now()
 
     const entry: ManagedTransferEntry = {
       id,
@@ -279,6 +284,8 @@ export class TransferQueueEngine {
       sourceDirectory: options.sourceDirectory,
       sourcePaths: [options.unit.sourcePath],
       targetDirectory: options.targetDirectory,
+      destinationPath: options.unit.destinationPath,
+      createdAt: now,
       resolveAuth: options.resolveAuth,
       enqueueSeq: seq,
       concurrencyLimit,
@@ -327,6 +334,7 @@ export class TransferQueueEngine {
     }
     const seq = this.nextSeq++
     const concurrencyLimit = this.currentConcurrencyLimit()
+    const now = Date.now()
 
     const entry: ManagedTransferEntry = {
       id,
@@ -339,6 +347,8 @@ export class TransferQueueEngine {
       sourceDirectory: options.sourceDirectory,
       sourcePaths: [...options.sourcePaths],
       targetDirectory: options.targetDirectory,
+      createdAt: now,
+      startedAt: now,
       resolveAuth: options.resolveAuth,
       enqueueSeq: seq,
       concurrencyLimit,
@@ -384,10 +394,12 @@ export class TransferQueueEngine {
         })
         if (controller.signal.aborted) {
           entry.scanPhase = 'cancelled'
+          entry.completedAt ??= Date.now()
           this.notify(true, [entry.id])
           return
         }
         entry.scanPhase = 'done'
+        if (result.destinationPath) entry.destinationPath = result.destinationPath
         entry.staticFailures = []
         entry.units = []
 
@@ -426,6 +438,7 @@ export class TransferQueueEngine {
           }
         }
         this.schedule(queue)
+        if (!isEntryActivePhase(deriveEntryPhase(entry))) entry.completedAt ??= Date.now()
         this.pruneFinished(queue)
         this.notify(true, [entry.id])
       } catch (error) {
@@ -435,6 +448,7 @@ export class TransferQueueEngine {
           entry.scanPhase = 'failed'
           entry.scanError = messageFromUnknown(error)
         }
+        entry.completedAt ??= Date.now()
         this.notify(true, [entry.id])
       } finally {
         if (entry.scanController === controller) entry.scanController = undefined
@@ -487,6 +501,7 @@ export class TransferQueueEngine {
     unit.phase = 'running'
     unit.transferredBytes = 0
     unit.error = undefined
+    unit.entry.startedAt ??= Date.now()
     unit.speed.start()
 
     queue.pathLocks.acquire(unit.lockKeys, unit.id)
@@ -514,6 +529,10 @@ export class TransferQueueEngine {
               unit.totalBytes = Math.max(0, totalBytes)
               this.notify(false, touchedFolders)
             },
+            setDestinationPath: (destinationPath) => {
+              unit.destinationPath = destinationPath
+              if (unit.entry.shape === 'file') unit.entry.destinationPath = destinationPath
+            },
           })
         })
         if (controller.signal.aborted) {
@@ -537,6 +556,7 @@ export class TransferQueueEngine {
         unit.controller = undefined
         queue.runningUnits.delete(unit)
         queue.pathLocks.release(unit.lockKeys, unit.id)
+        if (!isEntryActivePhase(deriveEntryPhase(unit.entry))) unit.entry.completedAt ??= Date.now()
         this.schedule(queue)
         this.pruneFinished(queue)
         this.notify(true, touchedFolders)
@@ -572,6 +592,7 @@ export class TransferQueueEngine {
     }
 
     if (changed) {
+      if (!isEntryActivePhase(deriveEntryPhase(entry))) entry.completedAt ??= Date.now()
       this.schedule(queue)
       this.notify(true, entry.shape === 'folder' ? [entry.id] : undefined)
     }
@@ -590,6 +611,7 @@ export class TransferQueueEngine {
 
     if (unit.phase === 'queued') {
       unit.phase = 'cancelled'
+      if (!isEntryActivePhase(deriveEntryPhase(entry))) entry.completedAt ??= Date.now()
       this.schedule(queue)
       this.notify(true, [entry.id])
       return true
@@ -726,6 +748,22 @@ export class TransferQueueEngine {
     return this.entryToProfile.has(taskId)
   }
 
+  /**
+   * Returns the trusted local target path and directory for a download task.
+   * @param taskId Task identifier to resolve.
+   * @returns Target path metadata if this task is a download, otherwise null.
+   */
+  getLocalTargetForTask(taskId: string): { path?: string; directory: string } | null {
+    const profileId = this.entryToProfile.get(taskId)
+    if (!profileId) return null
+    const entry = this.queues.get(profileId)?.entriesById.get(taskId)
+    if (!entry || entry.direction !== 'download') return null
+    const resolvedPath = entry.shape === 'file'
+      ? entry.units[0]?.destinationPath ?? entry.destinationPath
+      : entry.destinationPath
+    return { path: resolvedPath, directory: entry.targetDirectory }
+  }
+
   listSnapshots(now = Date.now()): FileTaskSnapshot[] {
     const result: FileTaskSnapshot[] = []
     for (const queue of this.queues.values()) {
@@ -828,6 +866,9 @@ export class TransferQueueEngine {
       ...(entry.sourceDirectory !== undefined ? { sourceDirectory: entry.sourceDirectory } : {}),
       sourcePaths: [...entry.sourcePaths],
       targetDirectory: entry.targetDirectory,
+      createdAt: entry.createdAt,
+      ...(entry.startedAt !== undefined ? { startedAt: entry.startedAt } : {}),
+      ...(entry.completedAt !== undefined ? { completedAt: entry.completedAt } : {}),
       completedItems,
       skippedItems: 0,
       failedItems,

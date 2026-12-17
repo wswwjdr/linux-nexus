@@ -59,6 +59,9 @@ export interface FileTaskSnapshot {
   sourceDirectory?: string
   sourcePaths: string[]
   targetDirectory: string
+  createdAt: number
+  startedAt?: number
+  completedAt?: number
   completedItems: number
   skippedItems: number
   failedItems: number

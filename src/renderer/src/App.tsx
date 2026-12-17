@@ -828,10 +828,6 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
             scriptExecutionDialogs,
             fileTypeExtensions,
             sshCopyOnSelect: preferences.settings.general.sshCopyOnSelect,
-            fileTasks: fileTasks.serverTasks,
-            taskPanelOpen: fileTasks.panelOpen,
-            expandedFolderIds: fileTasks.expandedFolderIds,
-            childrenByTaskId: fileTasks.childrenByTaskId,
           }}
           actions={{
             sessions: {
@@ -889,13 +885,6 @@ function AppWorkspace({ initialSettings }: { initialSettings: AppSettings }) {
               },
             },
             loadDirectory,
-            onMinimizeTaskPanel: () => fileTasks.setPanelOpen(false),
-            onCancelTask: fileTasks.cancelTask,
-            onCancelTaskChild: fileTasks.cancelChild,
-            onCancelAllTasks: fileTasks.cancelAllTasks,
-            onToggleFolderChildren: fileTasks.toggleFolderChildren,
-            onDismissTask: fileTasks.dismissTask,
-            onClearFinishedTasks: fileTasks.clearFinishedTasks,
             onCloseBrowserContextMenu: () => setBrowserContextMenu(null),
             patchSession,
             toggleSort,

@@ -110,6 +110,7 @@ export interface RemoteFilesApi {
   cancelAllFileTasks(profileId: string): Promise<number>
   dismissFileTask(taskId: string): Promise<boolean>
   clearFinishedFileTasks(profileId: string): Promise<void>
+  revealFileTaskLocalTarget(taskId: string): Promise<boolean>
   executeOperation(request: OperationExecutionRequest): Promise<OperationExecutionResult>
   createRemoteDirectory(sessionId: string, remoteDirectory: string, name: string): Promise<void>
   renameRemoteEntry(sessionId: string, remotePath: string, name: string): Promise<string>

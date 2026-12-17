@@ -1,23 +1,30 @@
+import { forwardRef } from 'react'
 import { tr } from '@shared/i18n/messages'
 import { useLanguage } from '@/i18n'
-import { AlertTriangle, ArrowLeftRight, Check, LoaderCircle } from 'lucide-react'
+import { AlertTriangle, ArrowUpDown, LoaderCircle } from 'lucide-react'
 import type { FileTaskKind, FileTaskSnapshot } from '@shared/types'
 import {
   formatTransferSpeed,
   isFileTaskActive,
-  isFileTaskIssue,
+  isFileTaskError,
   taskPercent,
   taskProcessedCount,
 } from '@/hooks/useFileTasks'
 
-interface FileTaskCenterButtonProps {
+export interface FileTaskCenterButtonProps {
   tasks: FileTaskSnapshot[]
   overallPercent: number | null
   totalBytesPerSecond?: number
+  hasUnseenCompletion?: boolean
   open: boolean
   onToggle: () => void
 }
 
+/**
+ * Returns the localized action verb for a task kind.
+ * @param kind File task kind.
+ * @returns Localized label.
+ */
 function kindLabel(kind: FileTaskKind): string {
   if (kind === 'copy') return tr('tasks.kindCopy')
   if (kind === 'move') return tr('tasks.kindMove')
@@ -26,29 +33,39 @@ function kindLabel(kind: FileTaskKind): string {
   return tr('tasks.kindDownload')
 }
 
-export default function FileTaskCenterButton({
-  tasks,
-  overallPercent,
-  totalBytesPerSecond = 0,
-  open,
-  onToggle,
-}: FileTaskCenterButtonProps) {
+/**
+ * Renders the topbar entry point for the unified File Task Center.
+ * Stays quiet and neutral when idle or completed, morphing into a live telemetry pill
+ * only while tasks are active or when an error requires attention.
+ */
+const FileTaskCenterButton = forwardRef<HTMLButtonElement, FileTaskCenterButtonProps>(function FileTaskCenterButton(
+  {
+    tasks,
+    overallPercent,
+    totalBytesPerSecond = 0,
+    hasUnseenCompletion = false,
+    open,
+    onToggle,
+  },
+  ref,
+) {
   useLanguage()
   const activeTasks = tasks.filter(isFileTaskActive)
-  const issueTasks = tasks.filter(isFileTaskIssue)
-  const completedTasks = tasks.filter((task) => task.phase === 'completed')
+  const errorTasks = tasks.filter(isFileTaskError)
 
   if (tasks.length === 0) {
     return (
       <button
+        ref={ref}
         type="button"
-        className={'icon-button toolbar-button task-center-trigger' + (open ? ' active' : '')}
+        className={'icon-button toolbar-button ftc-trigger' + (open ? ' active' : '')}
         title={tr('tasks.title')}
         aria-label={tr('tasks.title')}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={onToggle}
       >
-        <ArrowLeftRight size={16} />
+        <ArrowUpDown size={15} aria-hidden="true" />
       </button>
     )
   }
@@ -82,24 +99,26 @@ export default function FileTaskCenterButton({
 
     return (
       <button
+        ref={ref}
         type="button"
-        className={'task-center-pill running' + (open ? ' active' : '')}
+        className={'ftc-pill running' + (open ? ' active' : '')}
         title={tr('tasks.title')}
         aria-label={`${tr('tasks.title')} · ${displayText}`}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={onToggle}
       >
-        <LoaderCircle className="spin" size={14} aria-hidden="true" />
-        <span className="task-center-pill-text">{displayText}</span>
-        {issueTasks.length > 0 && (
-          <span className="task-center-pill-alert" title={tr('tasks.topbarIssues', { count: issueTasks.length })}>
-            <AlertTriangle size={12} />
-            {issueTasks.length}
+        <LoaderCircle className="spin ftc-pill-spinner" size={13} aria-hidden="true" />
+        <span className="ftc-pill-text">{displayText}</span>
+        {errorTasks.length > 0 && (
+          <span className="ftc-pill-alert" title={tr('tasks.topbarIssues', { count: errorTasks.length })}>
+            <AlertTriangle size={11} aria-hidden="true" />
+            {errorTasks.length}
           </span>
         )}
-        <span className="task-center-pill-track" aria-hidden="true">
+        <span className="ftc-pill-track" aria-hidden="true">
           <span
-            className={'task-center-pill-fill' + (barWidth === null ? ' indeterminate' : '')}
+            className={'ftc-pill-fill' + (barWidth === null ? ' indeterminate' : '')}
             style={barWidth !== null ? { width: `${barWidth}%` } : undefined}
           />
         </span>
@@ -107,36 +126,41 @@ export default function FileTaskCenterButton({
     )
   }
 
-  if (issueTasks.length > 0) {
-    const summary = tr('tasks.issueCount', { count: issueTasks.length })
+  if (errorTasks.length > 0) {
+    const summary = tr('tasks.issueCount', { count: errorTasks.length })
     return (
       <button
+        ref={ref}
         type="button"
-        className={'task-center-pill issue' + (open ? ' active' : '')}
-        title={tr('tasks.topbarIssues', { count: issueTasks.length })}
+        className={'ftc-pill issue' + (open ? ' active' : '')}
+        title={tr('tasks.topbarIssues', { count: errorTasks.length })}
         aria-label={`${tr('tasks.title')} · ${summary}`}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={onToggle}
       >
-        <AlertTriangle size={14} aria-hidden="true" />
-        <span className="task-center-pill-text">{summary}</span>
+        <AlertTriangle size={13} aria-hidden="true" />
+        <span className="ftc-pill-text">{summary}</span>
       </button>
     )
   }
 
   return (
     <button
+      ref={ref}
       type="button"
-      className={'task-center-pill complete' + (open ? ' active' : '')}
-      title={tr('tasks.title')}
-      aria-label={`${tr('tasks.title')} · ${tr('tasks.phaseCompleted')}`}
+      className={'ftc-pill idle' + (open ? ' active' : '')}
+      title={`${tr('tasks.title')} (${tasks.length})`}
+      aria-label={`${tr('tasks.title')} · ${tasks.length}`}
+      aria-haspopup="dialog"
       aria-expanded={open}
       onClick={onToggle}
     >
-      <Check size={14} aria-hidden="true" />
-      <span className="task-center-pill-text">
-        {completedTasks.length === 1 ? tr('tasks.phaseCompleted') : `${tr('tasks.phaseCompleted')} ${completedTasks.length}`}
-      </span>
+      <ArrowUpDown size={14} aria-hidden="true" />
+      <span className="ftc-pill-count">{tasks.length}</span>
+      {hasUnseenCompletion && <span className="ftc-pill-dot" aria-hidden="true" />}
     </button>
   )
-}
+})
+
+export default FileTaskCenterButton

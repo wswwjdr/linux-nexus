@@ -205,12 +205,13 @@ export async function downloadEntries(
             remotePathLockKey(session.profileId, entry.remotePath),
             localPathLockKey(localTarget),
           ],
-          execute: async ({ target, signal, onProgress }) => {
+          execute: async ({ target, signal, onProgress, setDestinationPath }) => {
             signal.throwIfAborted()
             assertWindowsPath(originalName)
             const targetPath = localDestination(destination, originalName)
             await mkdir(dirname(targetPath), { recursive: true })
-            await transferFileStream('download', target, entry.remotePath, targetPath, entry.size, signal, onProgress)
+            const committedPath = await transferFileStream('download', target, entry.remotePath, targetPath, entry.size, signal, onProgress)
+            setDestinationPath(committedPath)
           },
         },
         resolveAuth: () => resolveLiveTransferAuth(session.profileId, identity, session.sessionId),
@@ -352,7 +353,7 @@ export async function downloadEntries(
               remotePathLockKey(session.profileId, fileItem.remotePath!),
               localPathLockKey(localFilePath),
             ],
-            execute: async ({ target, signal: unitSignal, onProgress }) => {
+            execute: async ({ target, signal: unitSignal, onProgress, setDestinationPath }) => {
               unitSignal.throwIfAborted()
               const parentFailure = failedParent(posix.dirname(fileItem.relativePath), blockedDirectories)
               if (parentFailure) {
@@ -372,12 +373,13 @@ export async function downloadEntries(
               }
               unitSignal.throwIfAborted()
               await mkdir(dirname(destPath), { recursive: true })
-              await transferFileStream('download', target, fileItem.remotePath!, destPath, fileItem.size, unitSignal, onProgress)
+              const committedPath = await transferFileStream('download', target, fileItem.remotePath!, destPath, fileItem.size, unitSignal, onProgress)
+              setDestinationPath(committedPath)
             },
           }
         })
 
-        return { units, initialFailures }
+        return { units, initialFailures, destinationPath: join(destination, reservedName) }
       },
     })
     taskIds.push(id)

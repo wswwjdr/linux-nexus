@@ -167,6 +167,7 @@ const api: RemoteFilesTransport = {
   cancelAllFileTasks: (profileId: string) => ipcRenderer.invoke('files:tasks-cancel-all', profileId),
   dismissFileTask: (taskId: string) => ipcRenderer.invoke('files:task-dismiss', taskId),
   clearFinishedFileTasks: (profileId: string) => ipcRenderer.invoke('files:tasks-clear-finished', profileId),
+  revealFileTaskLocalTarget: (taskId: string) => ipcRenderer.invoke('files:task-reveal-local', taskId),
   executeOperation: (request: OperationExecutionRequest) => ipcRenderer.invoke('files:operation-execute', request),
   createRemoteDirectory: (sessionId: string, remoteDirectory: string, name: string) =>
     ipcRenderer.invoke('files:create-directory', sessionId, remoteDirectory, name),

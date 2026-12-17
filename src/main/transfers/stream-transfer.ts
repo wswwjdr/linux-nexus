@@ -36,7 +36,7 @@ export async function transferFileStream(
   signal: AbortSignal,
   onProgress?: (bytes: number) => void,
   uploadOptions?: UploadOptions,
-): Promise<void> {
+): Promise<string> {
   signal.throwIfAborted()
   if (direction === 'upload') {
     if (!uploadOptions) throw new LocalizedError(msg('errors.missingUploadParameters'))
@@ -70,13 +70,14 @@ export async function transferFileStream(
     } finally {
       source.destroy()
     }
-    return
+    return destinationPath
   }
 
   const temporaryPath = join(dirname(destinationPath), '.' + basename(destinationPath) + '.linux-nexus-' + randomUUID() + '.tmp')
   const file = await open(temporaryPath, 'wx')
   let completed = false
   let fileOpen = true
+  let committedPath = destinationPath
   try {
     await readRemoteBytes(client, sourcePath, {
       length: size, signal, timeoutMs: 86_400_000, error: msg('errors.serverFileChangedDuringDownload'),
@@ -96,6 +97,7 @@ export async function transferFileStream(
         // A hard link publishes the complete file without replacing any existing name.
         // Unsupported filesystems fail explicitly; there is no clobbering fallback.
         await link(temporaryPath, candidate)
+        committedPath = candidate
         break
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
@@ -103,6 +105,7 @@ export async function transferFileStream(
     }
     await unlink(temporaryPath)
     completed = true
+    return committedPath
   } finally {
     if (fileOpen) await file.close()
     if (!completed) await unlink(temporaryPath).catch(() => undefined)

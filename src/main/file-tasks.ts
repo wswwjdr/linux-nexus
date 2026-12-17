@@ -64,6 +64,9 @@ interface ManagedRemoteTask {
   sourceDirectory?: string
   sourcePaths: string[]
   targetDirectory: string
+  createdAt: number
+  startedAt?: number
+  completedAt?: number
   completedItems: number
   skippedItems: number
   failedItems: number
@@ -128,6 +131,9 @@ function remoteToSnapshot(task: ManagedRemoteTask): FileTaskSnapshot {
     ...(task.sourceDirectory !== undefined ? { sourceDirectory: task.sourceDirectory } : {}),
     sourcePaths: [...task.sourcePaths],
     targetDirectory: task.targetDirectory,
+    createdAt: task.createdAt,
+    ...(task.startedAt !== undefined ? { startedAt: task.startedAt } : {}),
+    ...(task.completedAt !== undefined ? { completedAt: task.completedAt } : {}),
     completedItems: task.completedItems,
     skippedItems: task.skippedItems,
     failedItems: task.failedItems,
@@ -347,6 +353,15 @@ export function getFileTaskChildren(taskId: string): TransferChildSnapshot[] {
   return transferQueueEngine.listChildren(taskId)
 }
 
+/**
+ * Resolves the trusted local filesystem target for a download task.
+ * @param taskId Task identifier to resolve.
+ * @returns Local target path and directory, or null if not a download task.
+ */
+export function getFileTaskLocalTarget(taskId: string): { path?: string; directory: string } | null {
+  return transferQueueEngine.getLocalTargetForTask(taskId)
+}
+
 export function setExpandedFileTasks(taskIds: string[]): void {
   expandedFolderIds.clear()
   for (const id of taskIds) {
@@ -413,6 +428,7 @@ export function runFileTask<T>(
   const queueTail = previous.then(() => turn)
   remoteQueues.set(queueKey, queueTail)
 
+  const now = Date.now()
   const task: ManagedRemoteTask = {
     id: descriptor.id,
     kind: descriptor.kind,
@@ -425,6 +441,8 @@ export function runFileTask<T>(
     sourceDirectory: descriptor.sourceDirectory,
     sourcePaths: [...descriptor.sourcePaths],
     targetDirectory: descriptor.targetDirectory,
+    createdAt: now,
+    ...(wasQueued ? {} : { startedAt: now }),
     completedItems: 0,
     skippedItems: 0,
     failedItems: 0,
@@ -452,6 +470,7 @@ export function runFileTask<T>(
           if (task.controller.signal.aborted && isAbortError(error)) {
             task.phase = 'cancelled'
             task.cancelUncertain = false
+            task.completedAt ??= Date.now()
             scheduleBroadcast(true)
             if (onCancelledBeforeStart) return onCancelledBeforeStart()
             throw error
@@ -463,12 +482,14 @@ export function runFileTask<T>(
       if (task.controller.signal.aborted) {
         task.phase = 'cancelled'
         task.cancelUncertain = false
+        task.completedAt ??= Date.now()
         scheduleBroadcast(true)
         if (onCancelledBeforeStart) return onCancelledBeforeStart()
         throw new DOMException('Aborted', 'AbortError')
       }
 
       if (task.phase === 'queued') task.phase = 'running'
+      task.startedAt ??= Date.now()
       scheduleBroadcast(true)
 
       const outcome = await runner(handle, task.controller.signal)
@@ -484,6 +505,7 @@ export function runFileTask<T>(
       if (outcome.status === 'completed') {
         settleActiveItemBytes(task, 'complete')
         task.phase = 'completed'
+        task.completedAt ??= Date.now()
         pruneFinishedRemoteTasks(task.profileId)
         scheduleBroadcast(true)
         return outcome.value
@@ -496,6 +518,7 @@ export function runFileTask<T>(
           task.failedItems = outcome.failures.length
         }
         task.phase = 'completed-with-errors'
+        task.completedAt ??= Date.now()
         pruneFinishedRemoteTasks(task.profileId)
         scheduleBroadcast(true)
         return outcome.value
@@ -504,6 +527,7 @@ export function runFileTask<T>(
       settleActiveItemBytes(task, 'preserve')
       task.phase = 'cancelled'
       task.cancelUncertain = outcome.cancelUncertain ?? false
+      task.completedAt ??= Date.now()
       pruneFinishedRemoteTasks(task.profileId)
       scheduleBroadcast(true)
       return outcome.value
@@ -517,6 +541,7 @@ export function runFileTask<T>(
         task.currentItems.clear()
         settleActiveItemBytes(task, 'preserve')
         task.phase = 'cancelled'
+        task.completedAt ??= Date.now()
         pruneFinishedRemoteTasks(task.profileId)
         scheduleBroadcast(true)
         if (onCancelledBeforeStart) return onCancelledBeforeStart()
@@ -526,6 +551,7 @@ export function runFileTask<T>(
       settleActiveItemBytes(task, 'preserve')
       task.phase = 'failed'
       task.error = messageFromUnknown(error)
+      task.completedAt ??= Date.now()
       pruneFinishedRemoteTasks(task.profileId)
       scheduleBroadcast(true)
       throw error

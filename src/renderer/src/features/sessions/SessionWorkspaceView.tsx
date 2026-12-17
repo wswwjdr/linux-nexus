@@ -8,9 +8,8 @@ import FileBrowser from '../files/FileBrowser'
 import FileSessionWorkspace from '../files/FileSessionWorkspace'
 import FileContextMenu from '../files/FileContextMenu'
 import ServerList from '../../components/ServerList'
-import FileTaskCenterPanel from '../../components/FileTaskCenterPanel'
 import TerminalSessionView from '../../components/TerminalSessionView'
-import type { FileTaskSnapshot, FileTypeExtensions, PasteStrategy, RemoteEntry, ServerProfile, TransferChildSnapshot } from '@shared/types'
+import type { FileTypeExtensions, PasteStrategy, RemoteEntry, ServerProfile } from '@shared/types'
 import type { RemoteClipboardState } from '../files/FileClipboardBar'
 import type {
   BrowserContextMenu,
@@ -58,10 +57,6 @@ interface SessionWorkspaceState {
   scriptExecutionDialogs: ReadonlyMap<string, ScriptExecutionDialogState>
   fileTypeExtensions: FileTypeExtensions
   sshCopyOnSelect: boolean
-  fileTasks: FileTaskSnapshot[]
-  taskPanelOpen: boolean
-  expandedFolderIds: string[]
-  childrenByTaskId: Record<string, TransferChildSnapshot[]>
 }
 
 interface SessionWorkspaceActions {
@@ -84,13 +79,6 @@ interface SessionWorkspaceActions {
     | 'onSubmitScriptCommand' | 'onCloseScriptExecution' | 'onStopScriptExecution'
     | 'onMenuAction' | 'onOpenExternalLink' | 'onAddAssistantSelection'>
   loadDirectory: (sessionId: string, remotePath: string) => Promise<boolean>
-  onMinimizeTaskPanel: () => void
-  onCancelTask: (taskId: string) => void
-  onCancelTaskChild: (taskId: string, childId: string) => void
-  onCancelAllTasks: () => void
-  onToggleFolderChildren: (taskId: string) => void
-  onDismissTask: (taskId: string) => void
-  onClearFinishedTasks: () => void
   onCloseBrowserContextMenu: () => void
   patchSession: (sessionId: string, patch: Partial<SessionTab>) => void
   toggleSort: (column: SortColumn) => void
@@ -119,7 +107,6 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     sort, sortedEntries, clipboard, canPasteRemote, cutPaths, highlightedPath,
     sessionContextMenu, browserContextMenu, searchOpenSessionIds,
     scriptCommandDialogs, scriptExecutionDialogs, fileTypeExtensions, sshCopyOnSelect,
-    fileTasks, taskPanelOpen, expandedFolderIds, childrenByTaskId,
   } = state
   const { duplicateSession, reconnectSession, closeSplitTerminal, navigate } = actions.sessions
   const {
@@ -151,13 +138,6 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
     onOpenExternalLink,
   } = actions.fileWorkspace
   const {
-    onMinimizeTaskPanel,
-    onCancelTask,
-    onCancelTaskChild,
-    onCancelAllTasks,
-    onToggleFolderChildren,
-    onDismissTask,
-    onClearFinishedTasks,
     onCloseBrowserContextMenu,
     toggleSort,
     patchSession,
@@ -368,20 +348,6 @@ export default function SessionWorkspaceView(props: SessionWorkspaceViewProps) {
           />
         )}
       </div>
-
-      <FileTaskCenterPanel
-        open={taskPanelOpen}
-        tasks={fileTasks}
-        expandedFolderIds={expandedFolderIds}
-        childrenByTaskId={childrenByTaskId}
-        onMinimize={onMinimizeTaskPanel}
-        onCancel={onCancelTask}
-        onCancelChild={onCancelTaskChild}
-        onCancelAll={onCancelAllTasks}
-        onToggleFolderChildren={onToggleFolderChildren}
-        onDismiss={onDismissTask}
-        onClearFinished={onClearFinishedTasks}
-      />
     </>
   )
 }

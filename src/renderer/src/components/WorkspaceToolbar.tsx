@@ -18,7 +18,7 @@ import type { PerformanceMonitorState, PerformanceThresholds, ServerProfile, Spl
 import type { AssistantTurn } from '@shared/types/assistant'
 import type { SessionTab } from '@/app-types'
 import type { useFileTasks } from '@/hooks/useFileTasks'
-import FileTaskCenterButton from '@/components/FileTaskCenterButton'
+import FileTaskCenter from '@/components/FileTaskCenter'
 import PerformanceMonitor from '@/components/PerformanceMonitor'
 
 interface WorkspaceToolbarProps {
@@ -154,12 +154,23 @@ export default function WorkspaceToolbar({
       <div className="topbar-actions">
         {connectedProfileId && (
           <>
-            <FileTaskCenterButton
+            <FileTaskCenter
               tasks={fileTasks.serverTasks}
               overallPercent={fileTasks.overallPercent}
               totalBytesPerSecond={fileTasks.totalBytesPerSecond}
+              estimatedRemainingSeconds={fileTasks.estimatedRemainingSeconds}
+              hasUnseenCompletion={fileTasks.hasUnseenCompletion}
               open={fileTasks.panelOpen}
-              onToggle={fileTasks.togglePanel}
+              expandedFolderIds={fileTasks.expandedFolderIds}
+              childrenByTaskId={fileTasks.childrenByTaskId}
+              onOpenChange={fileTasks.setPanelOpen}
+              onCancel={fileTasks.cancelTask}
+              onCancelChild={fileTasks.cancelChild}
+              onCancelAll={fileTasks.cancelAllTasks}
+              onToggleFolderChildren={fileTasks.toggleFolderChildren}
+              onRevealLocal={fileTasks.revealLocalTarget}
+              onDismiss={fileTasks.dismissTask}
+              onClearFinished={fileTasks.clearFinishedTasks}
             />
             <PerformanceMonitor
               state={performanceState}

@@ -30,6 +30,7 @@ export interface TransferUnitSpec {
     signal: AbortSignal
     onProgress: (bytes: number) => void
     setTotalBytes: (totalBytes: number) => void
+    setDestinationPath: (destinationPath: string) => void
   }) => Promise<void>
 }
 
@@ -39,6 +40,8 @@ export interface FolderScanResult {
   initialFailures?: Array<{ relativePath: string; name: string; sourcePath: string; destinationPath: string; message: MessageValue }>
   /** Directories touched during empty-folder creation that should trigger UI refresh. */
   mutatedDirectories?: string[]
+  /** Resolved final root destination path of the folder (e.g. reserved unique download folder or remote root). */
+  destinationPath?: string
 }
 
 export interface EnqueueFileTransferOptions {

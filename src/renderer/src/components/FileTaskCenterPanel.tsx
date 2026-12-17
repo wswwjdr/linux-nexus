@@ -1,27 +1,22 @@
 import { renderMessage, tr } from '@shared/i18n/messages'
 import { useLanguage } from '@/i18n'
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   AlertTriangle,
   Archive,
   ArrowDownToLine,
-  ArrowRight,
+  ArrowUpDown,
   Ban,
   Check,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Copy,
   FolderDown,
+  FolderOpen,
   FolderUp,
   LoaderCircle,
-  Maximize2,
-  Minimize2,
-  Minus,
-  OctagonX,
   Scissors,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react'
@@ -33,31 +28,46 @@ import type {
   TransferChildSnapshot,
 } from '@shared/types'
 import {
+  estimateTaskRemainingSeconds,
+  formatTaskClock,
+  formatTaskEta,
   formatTransferBytes,
   formatTransferSpeed,
   isFileTaskActive,
-  isFileTaskIssue,
+  partitionFileTasks,
   taskPercent,
   taskProcessedCount,
 } from '@/hooks/useFileTasks'
 
-interface FileTaskCenterPanelProps {
+export interface FileTaskCenterPanelProps {
   open: boolean
   tasks: FileTaskSnapshot[]
+  overallPercent?: number | null
+  totalBytesPerSecond?: number
+  estimatedRemainingSeconds?: number | null
+  panelStyle?: CSSProperties
   expandedFolderIds?: string[]
   childrenByTaskId?: Record<string, TransferChildSnapshot[]>
-  onMinimize: () => void
+  onClose: () => void
   onCancel: (taskId: string) => void
   onCancelChild?: (taskId: string, childId: string) => void
   onCancelAll?: () => void
   onToggleFolderChildren?: (taskId: string) => void
+  onRevealLocal?: (taskId: string) => void
   onDismiss: (taskId: string) => void
   onClearFinished: () => void
 }
 
 const VIRTUALIZE_CHILDREN_THRESHOLD = 30
-const CHILD_ROW_ESTIMATE_PX = 44
+const CHILD_ROW_ESTIMATE_PX = 40
 
+type ChildFilter = 'all' | 'active' | 'failed'
+
+/**
+ * Returns the localized label for a task kind.
+ * @param kind File task kind.
+ * @returns Localized action label.
+ */
 function kindLabel(kind: FileTaskKind): string {
   if (kind === 'copy') return tr('tasks.kindCopy')
   if (kind === 'move') return tr('tasks.kindMove')
@@ -66,12 +76,22 @@ function kindLabel(kind: FileTaskKind): string {
   return tr('tasks.kindDownload')
 }
 
+/**
+ * Returns the localized label for a remote overwrite strategy.
+ * @param strategy Execution strategy.
+ * @returns Localized strategy text.
+ */
 function strategyLabel(strategy: OperationExecutionStrategy): string {
   if (strategy === 'force') return tr('tasks.strategyForce')
   if (strategy === 'skip') return tr('tasks.strategySkip')
   return tr('tasks.strategyUpdate')
 }
 
+/**
+ * Returns the localized label for a task or child phase.
+ * @param phase Task phase.
+ * @returns Localized phase text.
+ */
 function phaseLabel(phase: FileTaskPhase): string {
   if (phase === 'queued') return tr('tasks.phaseQueued')
   if (phase === 'scanning') return tr('tasks.phaseScanning')
@@ -83,19 +103,12 @@ function phaseLabel(phase: FileTaskPhase): string {
   return tr('tasks.phaseCancelled')
 }
 
-function TaskGlyph({ task }: { task: FileTaskSnapshot }) {
-  if (task.phase === 'completed') return <Check size={15} />
-  if (task.phase === 'completed-with-errors' || task.phase === 'failed') return <AlertTriangle size={15} />
-  if (task.phase === 'cancelled') return <Ban size={15} />
-  if (task.phase === 'scanning' || task.phase === 'cancelling') return <LoaderCircle className="spin" size={15} />
-  if (task.kind === 'copy') return <Copy size={15} />
-  if (task.kind === 'move') return <Scissors size={15} />
-  if (task.kind === 'extract') return <Archive size={15} />
-  if (task.kind === 'upload') return task.entryShape === 'folder' ? <FolderUp size={15} /> : <Upload size={15} />
-  return task.entryShape === 'folder' ? <FolderDown size={15} /> : <ArrowDownToLine size={15} />
-}
-
-function cardTone(task: FileTaskSnapshot): string {
+/**
+ * Maps a task phase to its semantic visual tone.
+ * @param task File task snapshot.
+ * @returns Tone token class name.
+ */
+function rowTone(task: FileTaskSnapshot): 'active' | 'queued' | 'complete' | 'failed' | 'cancelled' {
   if (task.phase === 'completed') return 'complete'
   if (task.phase === 'completed-with-errors' || task.phase === 'failed') return 'failed'
   if (task.phase === 'cancelled') return 'cancelled'
@@ -103,6 +116,11 @@ function cardTone(task: FileTaskSnapshot): string {
   return 'active'
 }
 
+/**
+ * Maps a folder child phase to its semantic visual tone.
+ * @param phase Child phase.
+ * @returns Tone token class name.
+ */
 function childTone(phase: TransferChildSnapshot['phase']): string {
   if (phase === 'completed') return 'complete'
   if (phase === 'failed') return 'failed'
@@ -111,48 +129,58 @@ function childTone(phase: TransferChildSnapshot['phase']): string {
   return 'active'
 }
 
-function compactSummary(task: FileTaskSnapshot): string {
-  const processed = taskProcessedCount(task)
-  if (task.phase === 'queued') {
-    if (task.totalBytes !== undefined && task.totalBytes > 0) {
-      return `${tr('tasks.phaseQueued')} · ${formatTransferBytes(task.totalBytes)}`
-    }
-    return tr('tasks.phaseQueued')
-  }
-  if (task.phase === 'scanning') {
-    return task.scannedItems > 0
-      ? tr('tasks.scanningProgress', { items: task.scannedItems })
-      : tr('tasks.phaseScanning')
-  }
-  if (task.phase === 'cancelling') return tr('tasks.phaseCancelling')
-  if (task.phase === 'completed') {
-    if (task.queue === 'transfer' && task.entryShape === 'file' && task.totalBytes !== undefined) {
-      return `${tr('tasks.phaseCompleted')} · ${formatTransferBytes(task.totalBytes)}`
-    }
-    return processed > 0
-      ? `${tr('tasks.phaseCompleted')} · ${tr('tasks.itemsDone', { done: processed })}`
-      : tr('tasks.phaseCompleted')
-  }
-  if (task.phase === 'completed-with-errors') {
-    return `${tr('tasks.phaseCompletedWithErrors')} · ${tr('tasks.failedCount', { count: task.failedItems })}`
-  }
-  if (task.phase === 'failed') return tr('tasks.phaseFailed')
-  if (task.phase === 'cancelled') return tr('tasks.phaseCancelled')
-
-  const parts: string[] = []
-  if (task.queue === 'transfer' && task.totalBytes !== undefined && task.totalBytes > 0) {
-    parts.push(`${formatTransferBytes(task.transferredBytes ?? 0)} / ${formatTransferBytes(task.totalBytes)}`)
-    if (task.bytesPerSecond && task.bytesPerSecond > 0) {
-      parts.push(formatTransferSpeed(task.bytesPerSecond))
-    }
-  } else if (task.totalItems !== null && task.totalItems > 0) {
-    parts.push(tr('tasks.itemsProgress', { done: processed, total: task.totalItems }))
-  } else if (processed > 0) {
-    parts.push(tr('tasks.itemsDone', { done: processed }))
-  }
-  return parts.length > 0 ? parts.join(' · ') : tr('tasks.phaseRunning')
+/**
+ * Builds a concise destination display path while keeping the full route available via tooltip.
+ * @param directory Target directory path.
+ * @returns Short display label.
+ */
+function compactDirectoryLabel(directory: string): string {
+  if (!directory) return ''
+  if (directory === '/') return '/'
+  const normalized = directory.replace(/[\\/]+$/, '')
+  const parts = normalized.split(/[\\/]/).filter(Boolean)
+  if (parts.length <= 2) return normalized
+  return `…/${parts.slice(-2).join('/')}`
 }
 
+/**
+ * Renders the semantic operation icon with a subtle status corner indicator.
+ * Replaces bulky colored square blocks so task type is legible at a glance without visual noise.
+ */
+function TaskGlyph({ task }: { task: FileTaskSnapshot }) {
+  const tone = rowTone(task)
+  const renderOpIcon = () => {
+    if (task.phase === 'scanning' || task.phase === 'cancelling') {
+      return <LoaderCircle className="spin" size={14} />
+    }
+    if (task.phase === 'failed' || task.phase === 'completed-with-errors') {
+      return <AlertTriangle size={14} />
+    }
+    if (task.phase === 'cancelled') {
+      return <Ban size={14} />
+    }
+    if (task.kind === 'copy') return <Copy size={14} />
+    if (task.kind === 'move') return <Scissors size={14} />
+    if (task.kind === 'extract') return <Archive size={14} />
+    if (task.kind === 'upload') return task.entryShape === 'folder' ? <FolderUp size={14} /> : <Upload size={14} />
+    return task.entryShape === 'folder' ? <FolderDown size={14} /> : <ArrowDownToLine size={14} />
+  }
+
+  return (
+    <div className={`ftc-glyph ${tone}`} aria-hidden="true">
+      {renderOpIcon()}
+      {task.phase === 'completed' && (
+        <span className="ftc-glyph-done-badge">
+          <Check size={8} strokeWidth={3} />
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Renders a single file entry inside an expanded folder transfer list.
+ */
 function FolderChildRow({
   taskId,
   child,
@@ -171,17 +199,19 @@ function FolderChildRow({
   const active = child.phase === 'queued' || child.phase === 'running' || child.phase === 'cancelling'
 
   return (
-    <div className={`file-task-child-row ${tone}`} data-child-id={child.id}>
-      <div className="file-task-child-main">
-        <div className="file-task-child-top">
-          <span className="file-task-child-name" title={child.relativePath || child.name}>
+    <div className={`ftc-child-row ${tone}`} data-child-id={child.id}>
+      <div className="ftc-child-main">
+        <div className="ftc-child-top">
+          <span className="ftc-child-name" title={child.relativePath || child.name}>
             {child.relativePath || child.name}
           </span>
-          <span className={`file-task-child-status ${tone}`}>{phaseLabel(child.phase)}</span>
+          <span className={`ftc-child-status ${tone}`}>
+            {child.phase === 'running' && percent !== null ? `${percent}%` : phaseLabel(child.phase)}
+          </span>
         </div>
-        <div className="file-task-child-meta">
+        <div className="ftc-child-meta">
           {child.error ? (
-            <span className="file-task-child-error" title={renderMessage(child.error)}>
+            <span className="ftc-child-error" title={renderMessage(child.error)}>
               {renderMessage(child.error)}
             </span>
           ) : (
@@ -196,37 +226,36 @@ function FolderChildRow({
               {child.phase === 'running' && child.bytesPerSecond > 0 && (
                 <span>{formatTransferSpeed(child.bytesPerSecond)}</span>
               )}
-              {child.phase === 'running' && percent !== null && (
-                <span>{percent}%</span>
-              )}
             </>
           )}
         </div>
         {child.phase === 'running' && percent !== null && (
-          <div className="file-task-child-bar">
-            <div className="file-task-child-bar-fill" style={{ width: `${percent}%` }} />
+          <div className="ftc-child-bar">
+            <div className="ftc-child-bar-fill" style={{ width: `${percent}%` }} />
           </div>
         )}
       </div>
-      <div className="file-task-child-actions">
-        {active && onCancelChild && (
-          <button
-            type="button"
-            className="icon-button subtle"
-            title={tr('tasks.cancelChild')}
-            aria-label={tr('tasks.cancelChild')}
-            disabled={child.phase === 'cancelling'}
-            onClick={() => onCancelChild(taskId, child.id)}
-          >
-            <X size={12} />
-          </button>
-        )}
-      </div>
+      {active && onCancelChild && (
+        <button
+          type="button"
+          className="icon-button subtle danger-hover ftc-child-cancel"
+          title={tr('tasks.cancelChild')}
+          aria-label={tr('tasks.cancelChild')}
+          disabled={child.phase === 'cancelling'}
+          onClick={() => onCancelChild(taskId, child.id)}
+        >
+          <X size={12} />
+        </button>
+      )}
     </div>
   )
 }
 
-function FolderChildrenList({
+/**
+ * Renders the expandable virtualized child list for a folder transfer task,
+ * with inline filters when the folder contains many files alongside active or failed children.
+ */
+function FolderChildrenSection({
   taskId,
   childrenItems,
   onCancelChild,
@@ -235,429 +264,544 @@ function FolderChildrenList({
   childrenItems: TransferChildSnapshot[]
   onCancelChild?: (taskId: string, childId: string) => void
 }) {
+  const [filter, setFilter] = useState<ChildFilter>('all')
   const scrollRef = useRef<HTMLDivElement>(null)
-  const shouldVirtualize = childrenItems.length > VIRTUALIZE_CHILDREN_THRESHOLD
+
+  const activeCount = childrenItems.filter(
+    (c) => c.phase === 'queued' || c.phase === 'running' || c.phase === 'cancelling',
+  ).length
+  const failedCount = childrenItems.filter((c) => c.phase === 'failed').length
+  const showFilters = childrenItems.length > 10 && (activeCount > 0 || failedCount > 0)
+
+  const visibleItems = filter === 'all'
+    ? childrenItems
+    : filter === 'active'
+      ? childrenItems.filter((c) => c.phase === 'queued' || c.phase === 'running' || c.phase === 'cancelling')
+      : childrenItems.filter((c) => c.phase === 'failed')
+
+  const shouldVirtualize = visibleItems.length > VIRTUALIZE_CHILDREN_THRESHOLD
   const virtualizer = useVirtualizer({
-    count: shouldVirtualize ? childrenItems.length : 0,
+    count: shouldVirtualize ? visibleItems.length : 0,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => CHILD_ROW_ESTIMATE_PX,
     overscan: 6,
-    initialRect: { width: 360, height: 220 },
+    initialRect: { width: 372, height: 210 },
   })
 
-  if (!shouldVirtualize) {
-    return (
-      <div className="file-task-children-viewport" role="list">
-        {childrenItems.map((child) => (
-          <FolderChildRow
-            key={child.id}
-            taskId={taskId}
-            child={child}
-            onCancelChild={onCancelChild}
-          />
-        ))}
-      </div>
-    )
-  }
-
   return (
-    <div className="file-task-children-viewport" ref={scrollRef} role="list">
-      <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
-        {virtualizer.getVirtualItems().map((virtualRow) => {
-          const child = childrenItems[virtualRow.index]
-          return (
-            <div
-              key={child.id}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '100%',
-                transform: `translateY(${virtualRow.start}px)`,
-              }}
+    <div className="ftc-children-drawer">
+      {showFilters && (
+        <div className="ftc-children-filters" role="group" aria-label={tr('tasks.filterChildFiles')}>
+          <button
+            type="button"
+            className={'ftc-chip' + (filter === 'all' ? ' active' : '')}
+            onClick={() => setFilter('all')}
+          >
+            {tr('tasks.filterAll', { count: childrenItems.length })}
+          </button>
+          {activeCount > 0 && (
+            <button
+              type="button"
+              className={'ftc-chip' + (filter === 'active' ? ' active' : '')}
+              onClick={() => setFilter('active')}
             >
-              <FolderChildRow
-                taskId={taskId}
-                child={child}
-                onCancelChild={onCancelChild}
-              />
-            </div>
-          )
-        })}
-      </div>
+              {tr('tasks.filterActive', { count: activeCount })}
+            </button>
+          )}
+          {failedCount > 0 && (
+            <button
+              type="button"
+              className={'ftc-chip danger' + (filter === 'failed' ? ' active' : '')}
+              onClick={() => setFilter('failed')}
+            >
+              {tr('tasks.filterFailed', { count: failedCount })}
+            </button>
+          )}
+        </div>
+      )}
+
+      {!shouldVirtualize ? (
+        <div className="ftc-children-viewport" role="list">
+          {visibleItems.map((child) => (
+            <FolderChildRow
+              key={child.id}
+              taskId={taskId}
+              child={child}
+              onCancelChild={onCancelChild}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="ftc-children-viewport" ref={scrollRef} role="list">
+          <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
+            {virtualizer.getVirtualItems().map((virtualRow) => {
+              const child = visibleItems[virtualRow.index]
+              return (
+                <div
+                  key={child.id}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                >
+                  <FolderChildRow
+                    taskId={taskId}
+                    child={child}
+                    onCancelChild={onCancelChild}
+                  />
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
-function FileTaskCard({
+/**
+ * Renders one flat architectural task row in the File Task Center.
+ * Visual weight matches urgency: active transfers show live telemetry + hairline bar,
+ * completed history collapses into a quiet single-line record without progress bars.
+ */
+function FileTaskRow({
   task,
-  expanded,
   folderChildrenExpanded,
   folderChildren,
-  onToggleExpand,
   onToggleFolderChildren,
+  onRevealLocal,
   onCancel,
   onCancelChild,
   onDismiss,
 }: {
   task: FileTaskSnapshot
-  expanded: boolean
   folderChildrenExpanded: boolean
   folderChildren?: TransferChildSnapshot[]
-  onToggleExpand: () => void
   onToggleFolderChildren?: (taskId: string) => void
+  onRevealLocal?: (taskId: string) => void
   onCancel: (taskId: string) => void
   onCancelChild?: (taskId: string, childId: string) => void
   onDismiss: (taskId: string) => void
 }) {
-  const tone = cardTone(task)
-  const percent = taskPercent(task)
+  const tone = rowTone(task)
   const active = isFileTaskActive(task)
+  const percent = taskPercent(task)
+  const showProgressBar = task.phase === 'running' || task.phase === 'scanning' || task.phase === 'cancelling'
   const indeterminate = task.phase === 'scanning' || (task.phase === 'running' && percent === null)
   const processed = taskProcessedCount(task)
   const isFolderTransfer = task.queue === 'transfer' && task.entryShape === 'folder'
   const isFileTransfer = task.queue === 'transfer' && task.entryShape === 'file'
   const childCount = task.childCount ?? folderChildren?.length ?? 0
+  const etaSeconds = estimateTaskRemainingSeconds(task)
+  const canRevealLocal = Boolean(
+    onRevealLocal
+    && task.kind === 'download'
+    && task.targetDirectory
+    && (task.phase === 'completed' || task.phase === 'completed-with-errors' || (task.phase === 'cancelled' && task.completedItems > 0)),
+  )
+
+  const routeTooltip = task.sourceDirectory
+    ? `${task.sourceDirectory} → ${task.targetDirectory}`
+    : task.targetDirectory
+
+  const rightIndicator = (() => {
+    if (task.phase === 'running') {
+      return percent !== null ? `${percent}%` : tr('tasks.phaseRunning')
+    }
+    if (task.phase === 'scanning') return tr('tasks.phaseScanning')
+    if (task.phase === 'cancelling') return tr('tasks.phaseCancelling')
+    if (task.phase === 'queued') return tr('tasks.phaseQueued')
+    if (task.phase === 'failed') return tr('tasks.phaseFailed')
+    if (task.phase === 'completed-with-errors') return tr('tasks.failedCount', { count: task.failedItems })
+    if (task.phase === 'cancelled') return tr('tasks.phaseCancelled')
+    // Completed: calm completion clock or size, never a screaming "100%".
+    const clock = formatTaskClock(task.completedAt)
+    if (clock) return clock
+    if (task.totalBytes !== undefined && (task.totalBytes > 0 || isFileTransfer)) {
+      return formatTransferBytes(task.totalBytes)
+    }
+    return ''
+  })()
+
+  const metaParts: string[] = [kindLabel(task.kind)]
+
+  if (task.strategy && task.queue === 'remote') {
+    metaParts.push(strategyLabel(task.strategy))
+  }
+
+  if (task.phase === 'scanning') {
+    metaParts.push(
+      task.scannedItems > 0
+        ? tr('tasks.scanningProgress', { items: task.scannedItems })
+        : tr('tasks.phaseScanning'),
+    )
+  } else if (task.phase === 'queued') {
+    if (task.totalBytes !== undefined && task.totalBytes > 0) {
+      metaParts.push(formatTransferBytes(task.totalBytes))
+    } else if (!isFileTransfer && task.totalItems !== null && task.totalItems > 0) {
+      metaParts.push(tr('tasks.itemsDone', { done: task.totalItems }))
+    }
+  } else if (task.phase === 'running' || task.phase === 'cancelling') {
+    if (!isFileTransfer && task.totalItems !== null && task.totalItems > 0) {
+      metaParts.push(tr('tasks.itemsProgress', { done: processed, total: task.totalItems }))
+    } else if (!isFileTransfer && processed > 0) {
+      metaParts.push(tr('tasks.itemsDone', { done: processed }))
+    }
+    if (task.queue === 'transfer' && task.totalBytes !== undefined && task.totalBytes > 0) {
+      metaParts.push(`${formatTransferBytes(task.transferredBytes ?? 0)} / ${formatTransferBytes(task.totalBytes)}`)
+    }
+    if (task.phase === 'running' && task.bytesPerSecond && task.bytesPerSecond > 0) {
+      metaParts.push(formatTransferSpeed(task.bytesPerSecond))
+    }
+    if (etaSeconds !== null) {
+      metaParts.push(formatTaskEta(etaSeconds))
+    }
+  } else if (task.phase === 'completed') {
+    if (!isFileTransfer && processed > 0) {
+      metaParts.push(tr('tasks.itemsDone', { done: processed }))
+    }
+    if (task.totalBytes !== undefined && (task.totalBytes > 0 || isFileTransfer)) {
+      metaParts.push(formatTransferBytes(task.totalBytes))
+    }
+    if (task.skippedItems > 0) {
+      metaParts.push(tr('tasks.skippedCount', { count: task.skippedItems }))
+    }
+  } else {
+    // Failed, completed-with-errors, or cancelled
+    if (!isFileTransfer && task.totalItems !== null && task.totalItems > 0) {
+      metaParts.push(tr('tasks.itemsProgress', { done: processed, total: task.totalItems }))
+    } else if (task.totalBytes !== undefined && task.totalBytes > 0) {
+      metaParts.push(formatTransferBytes(task.totalBytes))
+    }
+    if (task.skippedItems > 0) {
+      metaParts.push(tr('tasks.skippedCount', { count: task.skippedItems }))
+    }
+    if ((task.cancelledItems ?? 0) > 0 && !isFileTransfer) {
+      metaParts.push(tr('tasks.cancelledCount', { count: task.cancelledItems }))
+    }
+  }
 
   return (
     <article
-      className={`file-task-card ${tone}${expanded ? ' expanded' : ' compact'}`}
+      className={`ftc-row ${tone}`}
       data-task-id={task.id}
       data-task-kind={task.kind}
       data-task-shape={task.entryShape ?? 'remote'}
     >
-      <div className="file-task-header">
-        <div className={`file-task-icon ${tone}`} aria-hidden="true">
-          <TaskGlyph task={task} />
-        </div>
-        <div className="file-task-heading">
-          <div className="file-task-title-row">
-            <span className="file-task-kind-badge">{kindLabel(task.kind)}</span>
-            <strong className="file-task-title" title={renderMessage(task.title)}>{renderMessage(task.title)}</strong>
+      <div className="ftc-row-main">
+        <TaskGlyph task={task} />
+
+        <div className="ftc-row-content">
+          <div className="ftc-row-top">
+            <span className="ftc-row-name" title={renderMessage(task.title)}>
+              {renderMessage(task.title)}
+            </span>
+
+            {isFolderTransfer && childCount > 0 && onToggleFolderChildren && (
+              <button
+                type="button"
+                className={'ftc-folder-toggle' + (folderChildrenExpanded ? ' expanded' : '')}
+                aria-expanded={folderChildrenExpanded}
+                title={folderChildrenExpanded
+                  ? tr('tasks.hideFiles', { count: childCount })
+                  : tr('tasks.showFiles', { count: childCount })}
+                onClick={() => onToggleFolderChildren(task.id)}
+              >
+                <span>{tr('tasks.folderFileCount', { count: childCount })}</span>
+                {folderChildrenExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+              </button>
+            )}
+
+            <div className="ftc-row-trailing">
+              {rightIndicator && (
+                <span className={`ftc-row-status ${tone}`}>{rightIndicator}</span>
+              )}
+              <div className={'ftc-row-actions' + (active ? ' always-visible' : '')}>
+                {canRevealLocal && (
+                  <button
+                    type="button"
+                    className="icon-button subtle ftc-row-btn"
+                    title={tr('tasks.locateLocal')}
+                    aria-label={tr('tasks.locateLocal')}
+                    onClick={() => onRevealLocal!(task.id)}
+                  >
+                    <FolderOpen size={13} />
+                  </button>
+                )}
+                {active ? (
+                  <button
+                    type="button"
+                    className="icon-button subtle danger-hover ftc-row-btn"
+                    title={task.phase === 'cancelling' ? tr('tasks.phaseCancelling') : tr('tasks.cancelTask')}
+                    aria-label={task.phase === 'cancelling' ? tr('tasks.phaseCancelling') : tr('tasks.cancelTask')}
+                    disabled={task.phase === 'cancelling'}
+                    onClick={() => onCancel(task.id)}
+                  >
+                    <X size={13} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="icon-button subtle ftc-row-btn"
+                    title={tr('tasks.dismissTask')}
+                    aria-label={tr('tasks.dismissTask')}
+                    onClick={() => onDismiss(task.id)}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-          {!expanded && (
-            <div className="file-task-compact-meta">{compactSummary(task)}</div>
-          )}
-          {expanded && (
-            <div className="file-task-badges">
-              <span className={`file-task-phase-badge ${tone}`}>{phaseLabel(task.phase)}</span>
-              {task.strategy && <span className="file-task-strategy-badge">{strategyLabel(task.strategy)}</span>}
-              {task.phase === 'running' && task.bytesPerSecond !== undefined && task.bytesPerSecond > 0 && (
-                <span className="file-task-speed-badge">{formatTransferSpeed(task.bytesPerSecond)}</span>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="file-task-actions">
-          <button
-            type="button"
-            className="icon-button subtle"
-            title={expanded ? tr('tasks.collapseCard') : tr('tasks.expandCard')}
-            aria-label={expanded ? tr('tasks.collapseCard') : tr('tasks.expandCard')}
-            aria-expanded={expanded}
-            onClick={onToggleExpand}
-          >
-            {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
-          {active ? (
-            <button
-              type="button"
-              className="icon-button subtle"
-              title={task.phase === 'cancelling' ? tr('tasks.phaseCancelling') : tr('tasks.cancelTask')}
-              aria-label={task.phase === 'cancelling' ? tr('tasks.phaseCancelling') : tr('tasks.cancelTask')}
-              disabled={task.phase === 'cancelling'}
-              onClick={() => onCancel(task.id)}
-            >
-              <X size={14} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="icon-button subtle"
-              title={tr('tasks.dismissTask')}
-              aria-label={tr('tasks.dismissTask')}
-              onClick={() => onDismiss(task.id)}
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
-      </div>
 
-      <div className="file-task-progress-row">
-        <div className={`file-task-progress-track ${tone}`}>
-          <div
-            className={`file-task-progress-fill ${tone}${indeterminate ? ' indeterminate' : ''}`}
-            style={!indeterminate ? { width: `${percent ?? 0}%` } : undefined}
-          />
-        </div>
-        {percent !== null && <span className="file-task-percent">{percent}%</span>}
-      </div>
-
-      {expanded && (
-        <div className="file-task-details">
-          {(task.sourceDirectory || task.targetDirectory) && (
-            <div className="file-task-route" title={`${task.sourceDirectory ?? ''} -> ${task.targetDirectory}`}>
-              {task.sourceDirectory && (
-                <>
-                  <span className="file-task-path">{task.sourceDirectory}</span>
-                  <ArrowRight size={11} className="file-task-route-arrow" aria-hidden="true" />
-                </>
-              )}
-              <span className="file-task-path">{task.targetDirectory}</span>
-            </div>
-          )}
-
-          <div className="file-task-metrics">
-            {task.phase === 'scanning' ? (
-              <span>{tr('tasks.scanningProgress', { items: task.scannedItems })}</span>
-            ) : (
-              <>
-                {!isFileTransfer && task.totalItems !== null && task.totalItems > 0 ? (
-                  <span>{tr('tasks.itemsProgress', { done: processed, total: task.totalItems })}</span>
-                ) : !isFileTransfer && processed > 0 ? (
-                  <span>{tr('tasks.itemsDone', { done: processed })}</span>
-                ) : null}
-                {task.totalBytes !== undefined && (task.totalBytes > 0 || isFileTransfer) && (
-                  <span>
-                    {task.phase === 'completed'
-                      ? formatTransferBytes(task.totalBytes)
-                      : `${formatTransferBytes(task.transferredBytes ?? 0)} / ${formatTransferBytes(task.totalBytes)}`}
-                  </span>
-                )}
-                {task.skippedItems > 0 && (
-                  <span className="file-task-metric-muted">{tr('tasks.skippedCount', { count: task.skippedItems })}</span>
-                )}
-                {task.failedItems > 0 && !isFileTransfer && (
-                  <span className="file-task-metric-danger">{tr('tasks.failedCount', { count: task.failedItems })}</span>
-                )}
-                {(task.cancelledItems ?? 0) > 0 && !isFileTransfer && (
-                  <span className="file-task-metric-muted">{tr('tasks.cancelledCount', { count: task.cancelledItems })}</span>
-                )}
-              </>
+          <div className="ftc-row-meta">
+            <span className="ftc-row-meta-summary">{metaParts.join(' · ')}</span>
+            {task.targetDirectory && (
+              <span className="ftc-row-route" title={routeTooltip}>
+                → {compactDirectoryLabel(task.targetDirectory)}
+              </span>
             )}
           </div>
 
-          {!isFileTransfer && task.currentItems.length > 0 && !folderChildrenExpanded && (
-            <div className="file-task-current-group" aria-label={tr('tasks.currentItems')}>
-              <span className="file-task-current-label">{tr('tasks.currentLabel')}</span>
-              <div className="file-task-current-list">
-                {task.currentItems.map((item) => (
-                  <div className="file-task-current" key={item.path} title={item.path}>
-                    {item.name}
-                  </div>
-                ))}
-              </div>
+          {!isFileTransfer && task.phase === 'running' && task.currentItems.length > 0 && !folderChildrenExpanded && (
+            <div className="ftc-row-current" title={task.currentItems.map((item) => item.path).join('\n')}>
+              <span className="ftc-row-current-label">{tr('tasks.currentLabel')}</span>
+              <span className="ftc-row-current-name">
+                {task.currentItems[0].name}
+                {task.currentItems.length > 1 ? ` +${task.currentItems.length - 1}` : ''}
+              </span>
             </div>
-          )}
-
-          {isFolderTransfer && childCount > 0 && onToggleFolderChildren && (
-            <div className="file-task-children-section">
-              <button
-                type="button"
-                className="file-task-children-toggle"
-                aria-expanded={folderChildrenExpanded}
-                onClick={() => onToggleFolderChildren(task.id)}
-              >
-                {folderChildrenExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <span>
-                  {folderChildrenExpanded
-                    ? tr('tasks.hideFiles', { count: childCount })
-                    : tr('tasks.showFiles', { count: childCount })}
-                </span>
-              </button>
-              {folderChildrenExpanded && folderChildren && (
-                <FolderChildrenList
-                  taskId={task.id}
-                  childrenItems={folderChildren}
-                  onCancelChild={onCancelChild}
-                />
-              )}
-            </div>
-          )}
-
-          {task.phase === 'cancelled' && (
-            <div className={'file-task-notice' + (task.cancelUncertain ? ' warning' : '')}>
-              {task.cancelUncertain ? tr('tasks.cancelUncertainNote') : tr('tasks.cancelledPartialCleanup')}
-            </div>
-          )}
-
-          {task.error && (
-            <div className="file-task-error" role="alert">
-              {renderMessage(task.error)}
-            </div>
-          )}
-
-          {!isFileTransfer && task.failures.length > 0 && !folderChildrenExpanded && (
-            <details className="file-task-failures">
-              <summary>{tr('tasks.viewFailures', { count: task.failures.length })}</summary>
-              <div className="file-task-failure-list">
-                {task.failures.map((failure, index) => (
-                  <div className="file-task-failure" key={`${failure.path}-${index}`}>
-                    <span title={failure.path}>{failure.path}</span>
-                    <small>{renderMessage(failure.message)}</small>
-                  </div>
-                ))}
-              </div>
-            </details>
           )}
         </div>
+      </div>
+
+      {showProgressBar && (
+        <div className="ftc-progress-track">
+          <div
+            className={`ftc-progress-fill ${tone}${indeterminate ? ' indeterminate' : ''}`}
+            style={!indeterminate ? { width: `${percent ?? 0}%` } : undefined}
+          />
+        </div>
+      )}
+
+      {task.phase === 'cancelled' && (
+        <div className={'ftc-row-notice' + (task.cancelUncertain ? ' warning' : '')}>
+          {task.cancelUncertain ? tr('tasks.cancelUncertainNote') : tr('tasks.cancelledPartialCleanup')}
+        </div>
+      )}
+
+      {task.error && (
+        <div className="ftc-row-error" role="alert">
+          {renderMessage(task.error)}
+        </div>
+      )}
+
+      {!isFileTransfer && task.failures.length > 0 && !folderChildrenExpanded && (
+        <details className="ftc-row-failures">
+          <summary>{tr('tasks.viewFailures', { count: task.failures.length })}</summary>
+          <div className="ftc-failure-list">
+            {task.failures.map((failure, index) => (
+              <div className="ftc-failure-item" key={`${failure.path}-${index}`}>
+                <span title={failure.path}>{failure.path}</span>
+                <small>{renderMessage(failure.message)}</small>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+
+      {isFolderTransfer && folderChildrenExpanded && folderChildren && (
+        <FolderChildrenSection
+          taskId={task.id}
+          childrenItems={folderChildren}
+          onCancelChild={onCancelChild}
+        />
       )}
     </article>
   )
 }
 
+/**
+ * Renders the topbar-anchored File Task Center popover with live aggregate telemetry
+ * and a single flat list split into lightweight sections.
+ */
 export default function FileTaskCenterPanel({
   open,
   tasks,
+  overallPercent = null,
+  totalBytesPerSecond = 0,
+  estimatedRemainingSeconds = null,
+  panelStyle,
   expandedFolderIds = [],
   childrenByTaskId = {},
-  onMinimize,
+  onClose,
   onCancel,
   onCancelChild,
   onCancelAll,
   onToggleFolderChildren,
+  onRevealLocal,
   onDismiss,
   onClearFinished,
 }: FileTaskCenterPanelProps) {
   useLanguage()
-  const [defaultCompact, setDefaultCompact] = useState(false)
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({})
-  const [completedOverride, setCompletedOverride] = useState<boolean | null>(null)
 
   if (!open) return null
 
-  const primaryTasks = tasks.filter((task) => task.phase !== 'completed')
-  const completedTasks = tasks.filter((task) => task.phase === 'completed')
-
-  const activeCount = tasks.filter((task) => task.phase === 'scanning' || task.phase === 'running' || task.phase === 'cancelling').length
-  const queuedCount = tasks.filter((task) => task.phase === 'queued').length
-  const issueCount = tasks.filter(isFileTaskIssue).length
-  const hasActiveOrQueued = activeCount > 0 || queuedCount > 0
-  const hasFinished = tasks.some((task) => !isFileTaskActive(task))
-  const totalSpeed = tasks.reduce((sum, task) => sum + (task.phase === 'running' ? (task.bytesPerSecond ?? 0) : 0), 0)
-
-  const completedExpanded = completedOverride ?? (primaryTasks.length === 0)
+  const { active: activeTasks, issues: issueTasks, completed: completedTasks } = partitionFileTasks(tasks)
+  const runningCount = activeTasks.filter((task) => task.phase !== 'queued').length
+  const queuedCount = activeTasks.length - runningCount
+  const hasActiveOrQueued = activeTasks.length > 0
+  const hasFinished = issueTasks.length > 0 || completedTasks.length > 0
   const expandedFolderSet = new Set(expandedFolderIds)
 
-  const isCardExpanded = (task: FileTaskSnapshot) => {
-    if (Object.hasOwn(overrides, task.id)) return overrides[task.id]
-    if (defaultCompact) return false
-    return task.phase !== 'queued' && task.phase !== 'completed'
+  const liveSpeed = totalBytesPerSecond > 0
+    ? totalBytesPerSecond
+    : activeTasks.reduce((sum, task) => sum + (task.phase === 'running' ? (task.bytesPerSecond ?? 0) : 0), 0)
+
+  const activeTransferTotals = activeTasks.reduce(
+    (acc, task) => {
+      if (task.queue === 'transfer' && task.totalBytes !== undefined && task.totalBytes > 0) {
+        acc.total += task.totalBytes
+        acc.transferred += task.transferredBytes ?? 0
+      }
+      return acc
+    },
+    { transferred: 0, total: 0 },
+  )
+
+  const summaryStatusParts: string[] = []
+  if (runningCount > 0) summaryStatusParts.push(tr('tasks.activeCount', { count: runningCount }))
+  if (queuedCount > 0) summaryStatusParts.push(tr('tasks.queuedCount', { count: queuedCount }))
+
+  const summaryMetricParts: string[] = []
+  if (activeTransferTotals.total > 0) {
+    summaryMetricParts.push(
+      `${formatTransferBytes(activeTransferTotals.transferred)} / ${formatTransferBytes(activeTransferTotals.total)}`,
+    )
+  }
+  if (liveSpeed > 0) summaryMetricParts.push(formatTransferSpeed(liveSpeed))
+  if (estimatedRemainingSeconds !== null && estimatedRemainingSeconds > 0) {
+    summaryMetricParts.push(formatTaskEta(estimatedRemainingSeconds))
   }
 
-  const toggleAllView = () => {
-    setDefaultCompact((current) => !current)
-    setOverrides({})
-  }
+  const effectivePercent = overallPercent ?? (
+    activeTransferTotals.total > 0
+      ? Math.min(100, Math.round((activeTransferTotals.transferred * 100) / activeTransferTotals.total))
+      : activeTasks.length === 1
+        ? taskPercent(activeTasks[0])
+        : null
+  )
 
-  const summaryParts: string[] = []
-  if (activeCount > 0) summaryParts.push(tr('tasks.activeCount', { count: activeCount }))
-  if (queuedCount > 0) summaryParts.push(tr('tasks.queuedCount', { count: queuedCount }))
-  if (issueCount > 0) summaryParts.push(tr('tasks.issueCount', { count: issueCount }))
-  if (totalSpeed > 0) summaryParts.push(formatTransferSpeed(totalSpeed))
+  const renderTaskRow = (task: FileTaskSnapshot) => (
+    <FileTaskRow
+      key={task.id}
+      task={task}
+      folderChildrenExpanded={expandedFolderSet.has(task.id)}
+      folderChildren={childrenByTaskId[task.id]}
+      onToggleFolderChildren={onToggleFolderChildren}
+      onRevealLocal={onRevealLocal}
+      onCancel={onCancel}
+      onCancelChild={onCancelChild}
+      onDismiss={onDismiss}
+    />
+  )
 
   return (
-    <section className="file-task-panel" role="region" aria-label={tr('tasks.title')}>
-      <header className="file-task-panel-header">
-        <div className="file-task-panel-title">
+    <section
+      className="ftc-popover"
+      role="dialog"
+      aria-label={tr('tasks.title')}
+      style={panelStyle}
+    >
+      <header className="ftc-header">
+        <div className="ftc-header-title">
           <strong>{tr('tasks.title')}</strong>
-          {summaryParts.length > 0 && <span>{summaryParts.join(' · ')}</span>}
+          {tasks.length > 0 && <span className="ftc-header-count">{tasks.length}</span>}
         </div>
-        <div className="file-task-panel-tools">
+        <div className="ftc-header-actions">
           {hasActiveOrQueued && onCancelAll && (
             <button
               type="button"
-              className="icon-button subtle"
-              title={tr('tasks.cancelAll')}
-              aria-label={tr('tasks.cancelAll')}
+              className="ftc-action-text danger"
               onClick={onCancelAll}
             >
-              <OctagonX size={14} />
-            </button>
-          )}
-          {tasks.length > 0 && (
-            <button
-              type="button"
-              className="icon-button subtle"
-              title={defaultCompact ? tr('tasks.expandAll') : tr('tasks.compactAll')}
-              aria-label={defaultCompact ? tr('tasks.expandAll') : tr('tasks.compactAll')}
-              onClick={toggleAllView}
-            >
-              {defaultCompact ? <Maximize2 size={14} /> : <Minimize2 size={14} />}
+              {tr('tasks.cancelAll')}
             </button>
           )}
           {hasFinished && (
             <button
               type="button"
-              className="icon-button subtle"
-              title={tr('tasks.clearFinished')}
-              aria-label={tr('tasks.clearFinished')}
+              className="ftc-action-text"
               onClick={onClearFinished}
             >
-              <Trash2 size={14} />
+              {tr('tasks.clearFinished')}
             </button>
           )}
           <button
             type="button"
             className="icon-button subtle"
-            title={tr('tasks.minimizePanel')}
-            aria-label={tr('tasks.minimizePanel')}
-            onClick={onMinimize}
+            title={tr('tasks.closePanel')}
+            aria-label={tr('tasks.closePanel')}
+            onClick={onClose}
           >
-            <Minus size={14} />
+            <X size={14} />
           </button>
         </div>
       </header>
 
-      {tasks.length === 0 ? (
-        <div className="file-task-empty">{tr('tasks.empty')}</div>
-      ) : (
-        <div className="file-task-list">
-          {primaryTasks.map((task) => (
-            <FileTaskCard
-              key={task.id}
-              task={task}
-              expanded={isCardExpanded(task)}
-              folderChildrenExpanded={expandedFolderSet.has(task.id)}
-              folderChildren={childrenByTaskId[task.id]}
-              onToggleExpand={() => setOverrides((current) => ({ ...current, [task.id]: !isCardExpanded(task) }))}
-              onToggleFolderChildren={onToggleFolderChildren}
-              onCancel={onCancel}
-              onCancelChild={onCancelChild}
-              onDismiss={onDismiss}
+      {hasActiveOrQueued && (
+        <div className="ftc-summary-bar">
+          <div className="ftc-summary-copy">
+            <span className="ftc-summary-status">{summaryStatusParts.join(' · ')}</span>
+            {summaryMetricParts.length > 0 && (
+              <span className="ftc-summary-metrics">{summaryMetricParts.join(' · ')}</span>
+            )}
+          </div>
+          <div className="ftc-summary-track" aria-hidden="true">
+            <div
+              className={'ftc-summary-fill' + (effectivePercent === null ? ' indeterminate' : '')}
+              style={effectivePercent !== null ? { width: `${effectivePercent}%` } : undefined}
             />
-          ))}
+          </div>
+        </div>
+      )}
+
+      {tasks.length === 0 ? (
+        <div className="ftc-empty">
+          <span className="ftc-empty-icon" aria-hidden="true">
+            <ArrowUpDown size={18} />
+          </span>
+          <strong>{tr('tasks.empty')}</strong>
+          <p>{tr('tasks.emptyHint')}</p>
+        </div>
+      ) : (
+        <div className="ftc-body">
+          {activeTasks.length > 0 && (
+            <div className="ftc-section" data-section="active">
+              {activeTasks.map(renderTaskRow)}
+            </div>
+          )}
+
+          {issueTasks.length > 0 && (
+            <div className="ftc-section" data-section="issues">
+              <div className="ftc-section-label issue">
+                <span>{tr('tasks.sectionIssues')}</span>
+                <small>{issueTasks.length}</small>
+              </div>
+              {issueTasks.map(renderTaskRow)}
+            </div>
+          )}
 
           {completedTasks.length > 0 && (
-            <div className="file-task-completed-group">
-              <button
-                type="button"
-                className="file-task-completed-toggle"
-                aria-expanded={completedExpanded}
-                onClick={() => setCompletedOverride(!completedExpanded)}
-              >
-                {completedExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <span>{tr('tasks.completedSection', { count: completedTasks.length })}</span>
-              </button>
-              {completedExpanded && (
-                <div className="file-task-completed-list">
-                  {completedTasks.map((task) => (
-                    <FileTaskCard
-                      key={task.id}
-                      task={task}
-                      expanded={isCardExpanded(task)}
-                      folderChildrenExpanded={expandedFolderSet.has(task.id)}
-                      folderChildren={childrenByTaskId[task.id]}
-                      onToggleExpand={() => setOverrides((current) => ({ ...current, [task.id]: !isCardExpanded(task) }))}
-                      onToggleFolderChildren={onToggleFolderChildren}
-                      onCancel={onCancel}
-                      onCancelChild={onCancelChild}
-                      onDismiss={onDismiss}
-                    />
-                  ))}
-                </div>
-              )}
+            <div className="ftc-section" data-section="completed">
+              <div className="ftc-section-label">
+                <span>{tr('tasks.sectionCompleted')}</span>
+                <small>{completedTasks.length}</small>
+              </div>
+              {completedTasks.map(renderTaskRow)}
             </div>
           )}
         </div>
